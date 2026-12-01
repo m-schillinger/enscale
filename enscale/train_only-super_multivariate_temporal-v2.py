@@ -112,16 +112,16 @@ if __name__ == "__main__":
 
     device = torch.device("cuda")
 
-    if not cfg.model.nicolai_layers:
-        raise NotImplementedError("Temporal v2 is only implemented for nicolai layers.")
+    if not cfg.model.use_local_layers:
+        raise NotImplementedError("Temporal v2 is only implemented for local layers.")
 
-    if cfg.sparse_layers.double_linear:
+    if cfg.local_layers.double_linear:
         raise NotImplementedError(
             "double_linear=True requires LocalResiduals2, which is not enabled in modules_loc_variant_temporal.py"
         )
 
     cfg.data.return_timepair = True
-
+    cfg.model.temporal = True
     variables_str = "_".join(cfg.data.variables)
     subfolder = get_subfolder(cfg)
     save_dir = build_save_dir(cfg, variables_str, subfolder=subfolder, stage="super_temporal")
@@ -143,7 +143,7 @@ if __name__ == "__main__":
 
     gcm_list, rcm_list, gcm_dict, rcm_dict = get_rcm_gcm_combinations(root)
 
-    train_loader, test_loader_in = get_data_v2(cfg, validation_size=0.1, shuffle=True)
+    train_loader, test_loader_in = get_data_v2(cfg, validation_size=cfg.training.validation_size, shuffle=True)
     print("#training batches:", len(train_loader))
 
     x_tr_eval_prev, xc_tr_eval_prev, y_tr_eval_prev, x_tr_eval, xc_tr_eval, y_tr_eval = next(iter(train_loader))
@@ -191,16 +191,16 @@ if __name__ == "__main__":
         n_features=len(cfg.data.variables),
         num_classes=num_classes,
         num_classes_resid=num_classes_resid,
-        num_neighbors_ups=cfg.sparse_layers.num_neighbors_ups,
-        num_neighbors_res=cfg.sparse_layers.num_neighbors_res,
-        map_dim=cfg.sparse_layers.latent_dim,
+        num_neighbors_ups=cfg.local_layers.num_neighbors_ups,
+        num_neighbors_res=cfg.local_layers.num_neighbors_res,
+        map_dim=cfg.local_layers.latent_dim,
         noise_dim=5,
         mlp_hidden=cfg.model.hidden_dim,
-        mlp_depth=cfg.sparse_layers.mlp_depth,
-        noise_dim_mlp=cfg.sparse_layers.noise_dim_mlp,
-        double_linear=cfg.sparse_layers.double_linear,
+        mlp_depth=cfg.local_layers.mlp_depth,
+        noise_dim_mlp=cfg.local_layers.noise_dim_mlp,
+        double_linear=cfg.local_layers.double_linear,
         softmax=False,
-        split_residuals=not cfg.sparse_layers.not_split_residuals,
+        split_residuals=not cfg.local_layers.not_split_residuals,
     ).to(device)
 
     model = torch.nn.DataParallel(model)
@@ -256,10 +256,10 @@ if __name__ == "__main__":
 
             cls_ids = infer_cls_ids(x, one_hot_dim, cfg, gcm_list, rcm_list, gcm_dict, rcm_dict, root) if cfg.model.one_hot_in_super else None
 
-            if cfg.sparse_layers.add_intermediate_loss and cfg.sparse_layers.double_linear:
+            if cfg.local_layers.add_intermediate_loss and cfg.local_layers.double_linear:
                 gen1, _, y_interm1 = model(xc, cls_ids=cls_ids, return_latent=True, y_prev=y_prev)
                 gen2, _, y_interm2 = model(xc, cls_ids=cls_ids, return_latent=True, y_prev=y_prev)
-            elif cfg.sparse_layers.add_intermediate_loss:
+            elif cfg.local_layers.add_intermediate_loss:
                 gen1, y_interm1 = model(xc, cls_ids=cls_ids, return_latent=True, y_prev=y_prev)
                 gen2, y_interm2 = model(xc, cls_ids=cls_ids, return_latent=True, y_prev=y_prev)
             else:
@@ -274,7 +274,7 @@ if __name__ == "__main__":
                 losses_per_var = None
                 loss = losses[0]
 
-            if cfg.sparse_layers.add_intermediate_loss:
+            if cfg.local_layers.add_intermediate_loss:
                 losses_interm = energy_loss_two_sample(y, y_interm1, y_interm2, verbose=True, beta=cfg.loss.beta, patch_size=None)
                 loss += losses_interm[0]
             else:

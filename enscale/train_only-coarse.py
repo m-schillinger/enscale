@@ -1,4 +1,4 @@
-from data_v2 import get_data_v2
+from data_v2 import get_data_v2, get_preproc_input_dims_v2
 import torch
 import os
 import random
@@ -40,6 +40,8 @@ if __name__ == '__main__':
 
     args = parse_args()
     cfg = load_config_v2.load_config_v2(args.config)
+    if cfg.model.temporal and cfg.model.method != "eng":
+        raise NotImplementedError("model.temporal is only implemented for method 'eng'.")
     
     random.seed(cfg.general.seed)
     torch.manual_seed(cfg.general.seed)
@@ -49,7 +51,7 @@ if __name__ == '__main__':
     
     variables_str = '_'.join(cfg.data.variables)
 
-    if cfg.model.method == 'eng_temporal':
+    if cfg.model.temporal:
         save_dir = build_save_dir(cfg, variables_str, stage="coarse_temporal")
     else:
         save_dir = build_save_dir(cfg, variables_str, stage="coarse")
@@ -85,15 +87,15 @@ if __name__ == '__main__':
     log_file_time = open_log_file(log_file_name_time)
     
     #### load data
-    if cfg.model.method == "eng_temporal":
-        return_timepair = True
-    else:
-        return_timepair = False
+    cfg.data.return_timepair = cfg.model.temporal
     
-    train_loader, test_loader_in = get_data_v2(cfg, validation_size=0.1, shuffle=True)
+    train_loader, test_loader_in = get_data_v2(cfg, validation_size=cfg.training.validation_size, shuffle=True)
     print('#training batches:', len(train_loader))
+
+    # per-variable LR grid size, #time features and one-hot dim, inferred from the loaded data
+    lr_dims_per_var, time_feat_dim, one_hot_dim_data = get_preproc_input_dims_v2(train_loader)
     
-    if cfg.model.method == "eng_temporal":
+    if cfg.model.temporal:
         x_tr_eval_prev, xc_tr_eval_prev, y_tr_eval_prev, x_tr_eval, xc_tr_eval, y_tr_eval, = next(iter(train_loader))
         x_tr_eval_prev = x_tr_eval_prev[:cfg.general.n_visual].to(device)
         xc_tr_eval_prev = xc_tr_eval_prev[:cfg.general.n_visual].to(device)
@@ -165,13 +167,9 @@ if __name__ == '__main__':
         elif cfg.preprocessing.norm_method_output == "normalise_scalar":
             ns_path = os.path.join(cfg.data.data_dir, "norm_stats", f"hr_norm_stats_full-data_" + cfg.data.variables[i] + "_train_ALL" + name_str + ".pt")
             norm_stats[cfg.data.variables[i]] = torch.load(ns_path, map_location=device)
-        # TO DO: add norm stats for uniform_per_model, or maybe update this path
-        
-        elif cfg.preprocessing.norm_method_output == "uniform" and mode_unnorm == "hr_avg": #"hr_norm_stats_ecdf_matrix_" + data_type + "_train_" + "ALL" + name_str + ".pt")
-            name_str = ""
-            ns_path = os.path.join(cfg.data.data_dir, "norm_stats", f"{mode_unnorm}8x8_norm_stats_ecdf_matrix_" + cfg.data.variables[i] + "_train_SUBSAMPLE" + name_str + ".pt")
-            norm_stats[cfg.data.variables[i]] = torch.load(ns_path, map_location=device)
         else:
+            # For coarsened grids, current unnormalise path intentionally skips
+            # stat-based inverse normalization (uniform/pw/scalar).
             norm_stats[cfg.data.variables[i]] = None
         
 
@@ -193,7 +191,11 @@ if __name__ == '__main__':
         one_hot_dim = len(gcm_dict) + len(rcm_dict)
     else:
         one_hot_dim = 0
-    if cfg.model.method == 'eng_2step' or cfg.model.method == 'eng_temporal':
+    if one_hot_dim != one_hot_dim_data:
+        raise ValueError(
+            f"one-hot dim mismatch: config scheme gives {one_hot_dim}, data contains {one_hot_dim_data}"
+        )
+    if cfg.model.method == 'eng':
         if cfg.data.variables_lr is not None:
             n_vars = len(cfg.data.variables_lr)
         else:
@@ -202,7 +204,7 @@ if __name__ == '__main__':
         in_dim = x_tr_eval.shape[1]
         out_dim = y_tr_eval.shape[-1]
         interm_dim = xc_tr_eval.shape[-1] * len(cfg.data.variables)
-        if cfg.model.method == "eng_temporal":
+        if cfg.model.temporal:
             in_dim = in_dim + interm_dim
         val_dim = None
         if cfg.model.split_coarse_model:
@@ -227,13 +229,13 @@ if __name__ == '__main__':
             model = MultipleStoUNetWrapper(num_models=8, sto_unet_params=sto_unet_params, one_hot_dim=8).to(device)
         else:
             interm_dim_per_var = interm_dim // len(cfg.data.variables)
-            if cfg.model.method == "eng_temporal":
+            if cfg.model.temporal:
                 model = StoUNet(in_dim, interm_dim, cfg.model.num_layer, cfg.model.hidden_dim, cfg.model.noise_dim,
                                         add_bn=cfg.model.bn, out_act=cfg.model.out_act, resblock=cfg.model.mlp, noise_std=cfg.model.noise_std,
                                         preproc_layer=cfg.model.preproc_layer,
                                         input_dims_for_preproc=np.array(
-                                            [720  for k in range(n_vars)] +
-                                            [5, one_hot_dim] +
+                                            lr_dims_per_var +
+                                            [time_feat_dim, one_hot_dim] +
                                             [interm_dim_per_var for k in range(len(cfg.data.variables))]),
                                         preproc_dim=cfg.model.preproc_dim, layer_shrinkage=cfg.model.layer_shrinkage).to(device)
             else:
@@ -241,8 +243,8 @@ if __name__ == '__main__':
                         add_bn=cfg.model.bn, out_act=cfg.model.out_act, resblock=cfg.model.mlp, noise_std=cfg.model.noise_std,
                         preproc_layer=cfg.model.preproc_layer,
                         input_dims_for_preproc=np.array(
-                            [720  for k in range(n_vars)] +
-                            [5, one_hot_dim]),
+                            lr_dims_per_var +
+                            [time_feat_dim, one_hot_dim]),
                         preproc_dim=cfg.model.preproc_dim, layer_shrinkage=cfg.model.layer_shrinkage).to(device)
         
         optimizer_coarse = torch.optim.Adam(model.parameters(), lr=cfg.training.lr)
@@ -376,7 +378,7 @@ if __name__ == '__main__':
         current_loader = train_loader
         for batch_idx, data_batch in enumerate(current_loader):
             optimizer_coarse.zero_grad()
-            if cfg.model.method == "eng_temporal":
+            if cfg.model.temporal:
                 x_prev, xc_prev, y_prev, x, xc, y = data_batch
                 x_prev, xc_prev, y_prev, x, xc, y = x_prev.to(device), xc_prev.to(device), y_prev.to(device), x.to(device), xc.to(device), y.to(device)
             else:
@@ -387,7 +389,7 @@ if __name__ == '__main__':
             xc = xc.view(xc.shape[0], -1)
             # pdb.set_trace()
             
-            if cfg.model.method == "eng_2step":
+            if cfg.model.method == "eng" and not cfg.model.temporal:
                 x_coarse = model(x)
                 x_coarse_p = model(x)
                 losses = energy_loss_two_sample(xc, x_coarse, x_coarse_p, verbose=True, beta=cfg.loss.beta)
@@ -395,7 +397,7 @@ if __name__ == '__main__':
                 loss = losses[0]
                 s1 = losses[1]
                 s2 = losses[2]
-            elif cfg.model.method == "eng_temporal":
+            elif cfg.model.temporal:
                 x_coarse = model(torch.cat([x, xc_prev.view(xc_prev.shape[0], -1)], dim=1))
                 x_coarse_p = model(torch.cat([x, xc_prev.view(xc_prev.shape[0], -1)], dim=1))
                 losses = energy_loss_two_sample(xc, x_coarse, x_coarse_p, verbose=True, beta=cfg.loss.beta)
@@ -500,11 +502,11 @@ if __name__ == '__main__':
             
             # ----------- GET RAW LOSS ------------------
             
-            if cfg.loss.calc_raw_loss and cfg.data.kernel_size_lr == 16 and cfg.preprocessing.norm_method_output != "uniform_per_model":
-                # compute loss on original scale
-                # allows comparisons across different data normalisation methods
-                # but requires pre-computed norm stats also on coarsened HR scale
-                # also is rather slow depending on the normalisation method
+            if cfg.loss.calc_raw_loss and cfg.preprocessing.norm_method_output in {"none", "primitive"}:
+                # compute loss on original/physical scale where current
+                # coarsened-grid unnormalisation is well-defined.
+                # Stat-based methods (uniform/normalise_pw/normalise_scalar/
+                # uniform_per_model) are intentionally excluded.
                 if epoch_idx == 0 or ((epoch_idx + 1) % (cfg.general.print_every_nepoch * 25) == 0):
                     if n_batches_raw < 3:    
                         n_batches_raw +=1
@@ -562,7 +564,7 @@ if __name__ == '__main__':
                 current_test_loader = test_loader_in
                 with torch.no_grad():
                     for data_te in current_test_loader:
-                        if cfg.model.method == "eng_temporal":
+                        if cfg.model.temporal:
                             x_te_prev, xc_te_prev, y_te_prev, x_te, xc_te, y_te = data_te
                             x_te_prev, xc_te_prev, y_te_prev, x_te, xc_te, y_te = x_te_prev.to(device), xc_te_prev.to(device), y_te_prev.to(device), x_te.to(device), xc_te.to(device), y_te.to(device)
                         else:    
@@ -572,14 +574,14 @@ if __name__ == '__main__':
                         x_te = x_te.view(x_te.shape[0], -1)
                         xc_te = xc_te.view(xc_te.shape[0], -1)
                     
-                        if cfg.model.method == "eng_temporal":
+                        if cfg.model.temporal:
                             x_coarse = model(torch.cat([x_te, xc_te_prev.view(xc_te_prev.shape[0], -1)], dim=1))
                             x_coarse_p = model(torch.cat([x_te, xc_te_prev.view(xc_te_prev.shape[0], -1)], dim=1))
                         else:
                             x_coarse = model(x_te)
                             x_coarse_p = model(x_te)
                                                     
-                        if cfg.model.method == "eng_2step" or cfg.model.method == "eng_temporal":
+                        if cfg.model.method == "eng":
                             losses = energy_loss_two_sample(xc_te, x_coarse, x_coarse_p, verbose=True, beta=cfg.loss.beta)
                             loss = losses[0]
                             s1 = losses[1]
@@ -605,9 +607,9 @@ if __name__ == '__main__':
                             # losses = energy_loss_two_sample(xc_te, res1 + mu, res2 + mu, verbose=True, beta=cfg.loss.beta)
                             
                         # also get MSE
-                        if cfg.model.method == 'eng_2step':
+                        if cfg.model.method == 'eng' and not cfg.model.temporal:
                             cond_mean = model.predict(x_te, sample_size=10)
-                        elif cfg.model.method == "eng_temporal":
+                        elif cfg.model.temporal:
                             cond_mean = model.predict(torch.cat([x_te, xc_te_prev.view(xc_te_prev.shape[0], -1)], dim=1), sample_size=10)
                         elif cfg.model.method == 'nn_det':
                             cond_mean = model.predict(x_te, sample_size=1)
@@ -685,7 +687,7 @@ if __name__ == '__main__':
         
         if (epoch_idx == 0 or (epoch_idx + 1) % cfg.general.sample_every_nepoch == 0):
 
-            if cfg.model.method == "eng_temporal":
+            if cfg.model.temporal:
                 xc_prev_te = xc_te_eval_prev
                 xc_prev_tr = xc_tr_eval_prev
                 temporal = True

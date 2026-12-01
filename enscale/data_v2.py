@@ -384,6 +384,7 @@ class DownscalingDatasetV2(Dataset):
                 hr_vars.append(y.unsqueeze(1))
 
         self.x = torch.cat(lr_vars, dim=1)
+        self.lr_dims_per_var = [int(v.reshape(v.shape[0], -1).shape[1]) for v in lr_vars]
 
         if inference_mode:
             n = self.x.shape[0]
@@ -394,6 +395,7 @@ class DownscalingDatasetV2(Dataset):
             self.z = torch.cat(hr_coarse_vars, dim=1)
             self.y = torch.cat(hr_vars, dim=1)
 
+        self.n_time_features = 0
         if self.include_time or self.include_year:
             time_index = reader.load_time(run, split=split, submode=submode)
             time_feats = self._build_time_features(time_index)
@@ -403,8 +405,10 @@ class DownscalingDatasetV2(Dataset):
                 raise ValueError(
                     f"Time feature length mismatch: time={time_feats.shape[0]} vs samples={self.x.shape[0]}"
                 )
+            self.n_time_features = int(time_feats.shape[1])
             self.x = torch.cat([self.x, time_feats], dim=1)
 
+        self.one_hot_dim = int(run.one_hot.numel()) if run.one_hot is not None else 0
         if run.one_hot is not None:
             oh = run.one_hot.expand(self.x.shape[0], -1)
             self.x = torch.cat([self.x, oh], dim=-1)
@@ -490,6 +494,20 @@ class DownscalingDatasetV2(Dataset):
         if not feats:
             return None
         return torch.cat(feats, dim=1)
+
+
+def unwrap_base_dataset_v2(loader_or_dataset):
+    """Unwrap DataLoader/Subset/ConcatDataset wrappers down to the first DownscalingDatasetV2."""
+    ds = loader_or_dataset.dataset if isinstance(loader_or_dataset, DataLoader) else loader_or_dataset
+    while isinstance(ds, (ConcatDataset, Subset)):
+        ds = ds.datasets[0] if isinstance(ds, ConcatDataset) else ds.dataset
+    return ds
+
+
+def get_preproc_input_dims_v2(loader_or_dataset):
+    """Return (lr_dims_per_var, n_time_features, one_hot_dim) inferred from the loaded data."""
+    ds = unwrap_base_dataset_v2(loader_or_dataset)
+    return list(ds.lr_dims_per_var), ds.n_time_features, ds.one_hot_dim
 
 
 def get_ensemble_encoding_scheme_v2(cfg: ConfigV2):

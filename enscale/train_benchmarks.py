@@ -75,7 +75,7 @@ if __name__ == '__main__':
             conv=getattr(args, "conv", False),
             conv_concat=getattr(args, "conv_concat", False),
             conv_dim=getattr(args, "conv_dim", 0),
-            nicolai_layers=getattr(args, "nicolai_layers", False),
+            use_local_layers=getattr(args, "nicolai_layers", False),
         ),
         loss=SimpleNamespace(avg_constraint=getattr(args, "avg_constraint", False)),
         data=SimpleNamespace(
@@ -88,7 +88,7 @@ if __name__ == '__main__':
             run_indices=getattr(args, "run_indices", None),
         ),
         preprocessing=SimpleNamespace(sqrt_transform_out=getattr(args, "sqrt_transform_out", False)),
-        sparse_layers=SimpleNamespace(
+        local_layers=SimpleNamespace(
             num_neighbors_res=getattr(args, "num_neighbors_res", ""),
             num_neighbors_ups=getattr(args, "num_neighbors_ups", ""),
             latent_dim=getattr(args, "latent_dim", ""),

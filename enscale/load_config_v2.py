@@ -52,6 +52,20 @@ def _normalize_legacy_top_level_keys(doc: Dict[str, Any]) -> Dict[str, Any]:
     """Map legacy top-level keys into structured sections expected by ConfigV2."""
     out = deepcopy(doc)
 
+    # Old names of the local-layers flag/section (configs saved before the rename).
+    if "sparse_layers" in out:
+        out.setdefault("local_layers", out["sparse_layers"])
+        del out["sparse_layers"]
+    model = out.get("model")
+    if isinstance(model, dict) and "nicolai_layers" in model:
+        model.setdefault("use_local_layers", model["nicolai_layers"])
+        del model["nicolai_layers"]
+    data = out.get("data")
+    prep = data.get("preprocessing") if isinstance(data, dict) else None
+    if isinstance(prep, dict) and "use_precomputed_hr" in prep:
+        prep.setdefault("use_pre_normalized_hr", prep["use_precomputed_hr"])
+        del prep["use_precomputed_hr"]
+
     general = out.get("general")
     if general is None:
         general = {}

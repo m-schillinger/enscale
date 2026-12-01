@@ -85,7 +85,9 @@ if __name__ == '__main__':
     encoding_scheme = get_ensemble_encoding_scheme(cfg)
     
     #### load data
-    train_loader, test_loader_in = get_data_v2(cfg, validation_size=0.1, shuffle=True)
+    if cfg.model.temporal:
+        raise NotImplementedError("model.temporal=true: use train_only-super_multivariate_temporal-v2.py")
+    train_loader, test_loader_in = get_data_v2(cfg, validation_size=cfg.training.validation_size, shuffle=True)
     print('#training batches:', len(train_loader))
     
     x_tr_eval, xc_tr_eval, y_tr_eval = next(iter(train_loader))
@@ -112,7 +114,7 @@ if __name__ == '__main__':
         norm_stats = None
         
     #### build model
-    if cfg.model.method == 'eng_2step':
+    if cfg.model.method == 'eng':
         n_vars = 1
         assert cfg.data.preprocessing.norm_method_output != "rank_val"
         # in_dim = x_tr_eval.shape[1]
@@ -169,7 +171,7 @@ if __name__ == '__main__':
         elif cfg.model.conv and (cfg.data.kernel_size_lr // cfg.data.kernel_size_hr == 2):
             print("building 2x conv model")
             model = Generator2x(conv_dim=cfg.model.conv_dim, n_channels=n_channels, image_size=128//cfg.data.kernel_size_lr).to(device)
-        elif cfg.model.nicolai_layers:
+        elif cfg.model.use_local_layers:
             if cfg.model.one_hot_in_super:
                 if encoding_scheme == "gcm":
                     num_classes = len(gcm_dict)
@@ -191,18 +193,18 @@ if __name__ == '__main__':
                             n_features=len(cfg.data.variables),
                             num_classes=num_classes,
                             num_classes_resid=num_classes_resid,
-                            num_neighbors_ups=cfg.sparse_layers.num_neighbors_ups,
-                            num_neighbors_res=cfg.sparse_layers.num_neighbors_res,
-                            map_dim=cfg.sparse_layers.latent_dim,
+                            num_neighbors_ups=cfg.local_layers.num_neighbors_ups,
+                            num_neighbors_res=cfg.local_layers.num_neighbors_res,
+                            map_dim=cfg.local_layers.latent_dim,
                             noise_dim=5,
                             mlp_hidden=cfg.model.hidden_dim,
-                            mlp_depth=cfg.sparse_layers.mlp_depth,
-                            noise_dim_mlp=cfg.sparse_layers.noise_dim_mlp,
-                            double_linear=cfg.sparse_layers.double_linear,
-                            split_residuals=not cfg.sparse_layers.not_split_residuals
+                            mlp_depth=cfg.local_layers.mlp_depth,
+                            noise_dim_mlp=cfg.local_layers.noise_dim_mlp,
+                            double_linear=cfg.local_layers.double_linear,
+                            split_residuals=not cfg.local_layers.not_split_residuals
                             ).to(device)
-            if cfg.sparse_layers.add_intermediate_loss:
-                assert cfg.sparse_layers.latent_dim == len(cfg.data.variables)
+            if cfg.local_layers.add_intermediate_loss:
+                assert cfg.local_layers.latent_dim == len(cfg.data.variables)
             
         else:
             print("building dense MLP model")
@@ -264,7 +266,7 @@ if __name__ == '__main__':
             if cfg.model.add_x_in_super:
                 xc = torch.cat([xc, x[:, :720]], dim=1)
                 
-            if cfg.model.nicolai_layers:
+            if cfg.model.use_local_layers:
                 if cfg.model.one_hot_in_super:
                     if one_hot_dim <= 0 or encoding_scheme is None:
                         cls_ids = None
@@ -285,16 +287,16 @@ if __name__ == '__main__':
                 else:
                     cls_ids = None
             
-            if cfg.model.nicolai_layers and not cfg.sparse_layers.double_linear and cfg.sparse_layers.add_intermediate_loss:
+            if cfg.model.use_local_layers and not cfg.local_layers.double_linear and cfg.local_layers.add_intermediate_loss:
                 gen1, y_interm = model(xc, cls_ids=cls_ids, return_latent=True)
                 gen2, y_interm2 = model(xc, cls_ids=cls_ids, return_latent=True)
-            elif cfg.model.nicolai_layers and cfg.sparse_layers.double_linear and cfg.sparse_layers.add_intermediate_loss:
+            elif cfg.model.use_local_layers and cfg.local_layers.double_linear and cfg.local_layers.add_intermediate_loss:
                 gen1, _, y_interm = model(xc, cls_ids=cls_ids, return_latent=True)
                 gen2, _, y_interm2 = model(xc, cls_ids=cls_ids, return_latent=True)
-            elif cfg.model.nicolai_layers and cfg.sparse_layers.add_mse_loss:
+            elif cfg.model.use_local_layers and cfg.local_layers.add_mse_loss:
                 gen1, y_upsampled = model(xc, cls_ids=cls_ids, return_mean=True)
                 gen2, y_upsampled2 = model(xc, cls_ids=cls_ids, return_mean=True)
-            elif cfg.model.nicolai_layers:
+            elif cfg.model.use_local_layers:
                 gen1 = model(xc, cls_ids=cls_ids)
                 gen2 = model(xc, cls_ids=cls_ids)
             else:
@@ -310,14 +312,14 @@ if __name__ == '__main__':
             else:
                 loss = losses[0]                
             
-            if cfg.model.nicolai_layers and cfg.sparse_layers.add_intermediate_loss:
+            if cfg.model.use_local_layers and cfg.local_layers.add_intermediate_loss:
                 loss_interm = energy_loss_two_sample(y, y_interm, y_interm2, verbose=True, beta=cfg.loss.beta, patch_size=None)
                 loss += loss_interm[0] 
-            elif cfg.model.nicolai_layers and cfg.sparse_layers.add_mse_loss:
+            elif cfg.model.use_local_layers and cfg.local_layers.add_mse_loss:
                 loss_interm = (mse(y, y_upsampled.flatten(start_dim=1)) + mse(y, y_upsampled2.flatten(start_dim=1))) / 2
                 loss_interm = loss_interm.sum(dim=1).mean()
                 
-                loss += cfg.sparse_layers.lambda_mse_loss * loss_interm
+                loss += cfg.local_layers.lambda_mse_loss * loss_interm
             
             if cfg.loss.avg_constraint:
                 contraint = avg_constraint_per_var(xc, gen1, n_vars=len(cfg.data.variables))
@@ -349,7 +351,7 @@ if __name__ == '__main__':
             optimizer_super.step()
             n_batches += 1      
             loss_tr += loss.item()
-            if cfg.model.nicolai_layers and cfg.sparse_layers.add_intermediate_loss and len(cfg.data.variables) > 1:
+            if cfg.model.use_local_layers and cfg.local_layers.add_intermediate_loss and len(cfg.data.variables) > 1:
                 s1_tr += (losses[1].item() + losses_per_var[1].item() + loss_interm[1].item())
                 s2_tr += (losses[2].item() + losses_per_var[2].item() + loss_interm[2].item())
             elif len(cfg.data.variables) > 1:
@@ -431,7 +433,7 @@ if __name__ == '__main__':
                         if cfg.model.add_x_in_super:
                             xc_te = torch.cat([xc_te, x_te[:, :720]], dim=1)
                             
-                        if cfg.model.nicolai_layers:
+                        if cfg.model.use_local_layers:
                             if cfg.model.one_hot_in_super:
                                 if one_hot_dim <= 0 or encoding_scheme is None:
                                     cls_ids = None
@@ -451,13 +453,13 @@ if __name__ == '__main__':
                             else:
                                 cls_ids = None
                         
-                        if cfg.model.nicolai_layers and not cfg.sparse_layers.double_linear and cfg.sparse_layers.add_intermediate_loss:
+                        if cfg.model.use_local_layers and not cfg.local_layers.double_linear and cfg.local_layers.add_intermediate_loss:
                             gen1, y_interm = model(xc_te, cls_ids=cls_ids, return_latent=True)
                             gen2, y_interm2 = model(xc_te, cls_ids=cls_ids, return_latent=True)
-                        elif cfg.model.nicolai_layers and cfg.sparse_layers.double_linear and cfg.sparse_layers.add_intermediate_loss:
+                        elif cfg.model.use_local_layers and cfg.local_layers.double_linear and cfg.local_layers.add_intermediate_loss:
                             gen1, _, y_interm = model(xc_te, cls_ids=cls_ids, return_latent=True)
                             gen2, _, y_interm2 = model(xc_te, cls_ids=cls_ids, return_latent=True)
-                        elif cfg.model.nicolai_layers:
+                        elif cfg.model.use_local_layers:
                             gen1 = model(xc_te, cls_ids=cls_ids)
                             gen2 = model(xc_te, cls_ids=cls_ids)
                         else:
@@ -476,7 +478,7 @@ if __name__ == '__main__':
                         else:
                             loss = losses[0]
                             
-                        if cfg.model.nicolai_layers and cfg.sparse_layers.add_intermediate_loss:
+                        if cfg.model.use_local_layers and cfg.local_layers.add_intermediate_loss:
                             losses_interm = energy_loss_two_sample(y_te, y_interm, y_interm2, verbose=True, beta=cfg.loss.beta, patch_size=None)
                             loss += losses_interm[0]
                         
@@ -487,7 +489,7 @@ if __name__ == '__main__':
                         #loss_te_avc += constraint.item()
                         #loss_te_max += max_loss.item()
                         loss_te += loss.item()
-                        if cfg.model.nicolai_layers and cfg.sparse_layers.add_intermediate_loss and len(cfg.data.variables) > 1:
+                        if cfg.model.use_local_layers and cfg.local_layers.add_intermediate_loss and len(cfg.data.variables) > 1:
                             s1_te += (losses[1].item() + losses_per_var[1].item() + losses_interm[1].item())
                             s2_te += (losses[2].item() + losses_per_var[2].item() + losses_interm[2].item())
                         elif len(cfg.data.variables) > 1:

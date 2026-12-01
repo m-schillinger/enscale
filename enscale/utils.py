@@ -54,7 +54,7 @@ def _build_default_save_dir_path(cfg, stage, variables_str, subfolder, method=No
     if stage != "coarse":
         raise ValueError(f"Unknown save_dir stage: {stage}")
 
-    if method == "eng_2step":
+    if method == "eng":
         if cfg.data.kernel_size_lr == 16:
             return (
                 f"coarse/var-{variables_str}/"
@@ -116,10 +116,10 @@ def build_save_dir(cfg, variables_str, subfolder="", stage="super", method=None)
             "conv": cfg.model.conv,
             "conv_concat": cfg.model.conv_concat,
             "conv_dim": cfg.model.conv_dim,
-            "nicolai_layers": cfg.model.nicolai_layers,
-            "num_neighbors_res": cfg.sparse_layers.num_neighbors_res if hasattr(cfg.sparse_layers, "num_neighbors_res") else "",
-            "num_neighbors_ups": cfg.sparse_layers.num_neighbors_ups if hasattr(cfg.sparse_layers, "num_neighbors_ups") else "",
-            "latent_dim": cfg.sparse_layers.latent_dim if hasattr(cfg.sparse_layers, "latent_dim") else "",
+            "use_local_layers": cfg.model.use_local_layers,
+            "num_neighbors_res": cfg.local_layers.num_neighbors_res if hasattr(cfg.local_layers, "num_neighbors_res") else "",
+            "num_neighbors_ups": cfg.local_layers.num_neighbors_ups if hasattr(cfg.local_layers, "num_neighbors_ups") else "",
+            "latent_dim": cfg.local_layers.latent_dim if hasattr(cfg.local_layers, "latent_dim") else "",
             "kernel_size_lr": cfg.data.kernel_size_lr,
             "kernel_size_hr": cfg.data.kernel_size_hr,
         }
@@ -298,22 +298,26 @@ def add_one_hot(xc, one_hot_in_super=False, conv=False, x=None, one_hot_dim=0):
 
 def get_spatial_dims_from_mode(mode):
     if mode == "hr":
-        return 128, 128
+        return get_hr_spatial_dims_from_kernel_size(1)
     if mode == "lr":
         return 20, 36
     if mode == "hr_avg":
-        return 8, 8
-    if mode == "hr_avg_2":
-        return 64, 64
-    if mode == "hr_avg_4":
-        return 32, 32
-    if mode == "hr_avg_8":
-        return 16, 16
-    if mode == "hr_avg_32":
-        return 4, 4
-    if mode == "hr_avg_64":
-        return 2, 2
+        return get_hr_spatial_dims_from_kernel_size(16)
+    if mode.startswith("hr_avg_"):
+        kernel_size_hr = int(mode.split("_")[-1])
+        return get_hr_spatial_dims_from_kernel_size(kernel_size_hr)
     raise ValueError(f"Unknown mode: {mode}")
+
+
+def get_hr_spatial_dims_from_kernel_size(kernel_size_hr, hr_size=128):
+    if kernel_size_hr <= 0:
+        raise ValueError(f"kernel_size_hr must be positive, got {kernel_size_hr}")
+    if hr_size % kernel_size_hr != 0:
+        raise ValueError(
+            f"kernel_size_hr={kernel_size_hr} does not divide hr_size={hr_size}"
+        )
+    side = hr_size // kernel_size_hr
+    return side, side
 
 
 def _split_variable(tensor, var_idx, n_vars):
@@ -360,7 +364,7 @@ def visual_sample(
                 raise ValueError("x_one_hot is required when add_x_in_super is enabled.")
             x_in = torch.cat([x_in, x_one_hot[:, :720]], dim=1)
 
-        if not cfg.model.nicolai_layers:
+        if not cfg.model.use_local_layers:
             x_in = add_one_hot(
                 x_in,
                 one_hot_in_super=one_hot_in_super,
@@ -374,7 +378,7 @@ def visual_sample(
             call_kwargs["y_prev"] = y_prev
 
         cls_ids = None
-        if cfg.model.nicolai_layers and one_hot_in_super:
+        if cfg.model.use_local_layers and one_hot_in_super:
             if one_hot_dim is None or x_one_hot is None:
                 raise ValueError("one_hot_dim and x_one_hot are required when one_hot_in_super is enabled.")
             if one_hot_dim <= 0:
@@ -409,9 +413,9 @@ def visual_sample(
             gen = model(model_in)
             gen2 = model(model_in)
         else:
-            if cfg.model.nicolai_layers and cfg.sparse_layers.add_intermediate_loss:
+            if cfg.model.use_local_layers and cfg.local_layers.add_intermediate_loss:
                 plot_intermediate = True
-                if cfg.sparse_layers.double_linear:
+                if cfg.local_layers.double_linear:
                     gen, _, y_interm = model(x_in, return_latent=True, **call_kwargs)
                     gen2, _, y_interm2 = model(x_in, return_latent=True, **call_kwargs)
                 else:
@@ -558,7 +562,7 @@ def get_eval_samples(
                 if cfg.model.add_x_in_super:
                     model_in = torch.cat([model_in, x_te_flat[:, :720]], dim=1)
 
-                if not cfg.model.nicolai_layers:
+                if not cfg.model.use_local_layers:
                     model_in = add_one_hot(
                         model_in,
                         one_hot_in_super=one_hot_in_super,
@@ -723,20 +727,12 @@ def get_mode_from_kernel_size(kernel_size_hr):
     """Map kernel_size_hr to mode string for unnormalisation."""
     if kernel_size_hr == 1:
         return "hr"
-    elif kernel_size_hr == 2:
-        return "hr_avg_2"
-    elif kernel_size_hr == 4:
-        return "hr_avg_4"
-    elif kernel_size_hr == 8:
-        return "hr_avg_8"
-    elif kernel_size_hr == 16:
+    # keep the historical alias for 16 to stay compatible with saved file names
+    if kernel_size_hr == 16:
         return "hr_avg"
-    elif kernel_size_hr == 32:
-        return "hr_avg_32"
-    elif kernel_size_hr == 64:
-        return "hr_avg_64"
-    else:
-        raise ValueError(f"Unknown kernel_size_hr: {kernel_size_hr}")
+    if kernel_size_hr in {2, 4, 8, 32, 64}:
+        return f"hr_avg_{kernel_size_hr}"
+    raise ValueError(f"Unknown kernel_size_hr: {kernel_size_hr}")
 
 def load_norm_stats(cfg, mode, var, suffix, device=None):
     if mode == "lr":
@@ -800,7 +796,7 @@ def get_norm_method_for_mode(cfg, mode):
         return cfg.norm_method_output
     raise ValueError(f"Unknown mode: {mode}")
 
-def ecdf_normalise(x, norm_stats, len_full_data=int(3e4)): # TO DO: need to make more flexible
+def ecdf_normalise(x, norm_stats, len_full_data):
     data_norm = torch.zeros_like(x)
     probs = torch.linspace(1, len_full_data, len_full_data) / (len_full_data + 1) 
     for i in range(x.shape[1]):
@@ -859,7 +855,8 @@ def normalise(
                     var,
                     suffix,
                 )
-            data_norm = ecdf_normalise(data, norm_stats)
+            len_full_data = norm_stats.shape[0]
+            data_norm = ecdf_normalise(data, norm_stats, len_full_data=len_full_data)
 
         else:
             raise ValueError(f"Unknown norm method: {norm_method}")
@@ -909,15 +906,21 @@ def unnormalise(
     if cfg.post_transform.gaussian and norm_method == "uniform":
         data_np = data_unnorm.detach().cpu().numpy()
         data_unnorm = torch.from_numpy(scipy.stats.norm.cdf(data_np)).to(data_unnorm.dtype).to(data_unnorm.device)
-    # Only apply unnormalisation for full-resolution HR outputs
-    # For coarsened HR (mode != 'hr') we skip norm-based unnormalisation and
-    # simply reverse post-transforms and variable transforms.
+    # For coarsened HR outputs (mode != 'hr'), only methods that are naturally
+    # resolution-agnostic are supported. We intentionally skip stat-based
+    # inverse normalization (uniform, normalise_pw, normalise_scalar) here.
     if mode != "hr":
-        # reshape if needed
         if data_unnorm.dim() == 2:
             data = data_unnorm.view(data_unnorm.shape[0], s1, s2)
         else:
             data = data_unnorm
+
+        if norm_method == "primitive":
+            data = primitive_unnormalise(data, var)
+        elif norm_method not in {None, "none", "primitive"}:
+            # Keep values on transformed scale for unsupported coarsened modes.
+            pass
+
         # use output sqrt config for HR-derived fields
         sqrt_cfg = cfg.sqrt_transform_out if hasattr(cfg, 'sqrt_transform_out') else {}
         data_reshaped = reverse_variable_transform(data, var, sqrt_cfg)

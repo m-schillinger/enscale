@@ -35,9 +35,10 @@ class GeneralConfigV2:
 
 @dataclass
 class ModelConfig:
-    method: str = "eng_unet"
+    method: str = "eng"
+    temporal: bool = False
     conv: bool = False
-    nicolai_layers: bool = False
+    use_local_layers: bool = False
     conv_concat: bool = False
     num_noise_channels: int = 1
     conv_dim: int = 16
@@ -60,11 +61,18 @@ class ModelConfig:
     def __post_init__(self):
         # strings
         self.method = str(self.method)
+        # Old method names: eng_2step -> eng, eng_temporal -> eng + temporal.
+        if self.method == "eng_2step":
+            self.method = "eng"
+        elif self.method == "eng_temporal":
+            self.method = "eng"
+            self.temporal = True
+        self.temporal = bool(self.temporal)
         if self.out_act is not None:
             self.out_act = str(self.out_act)
         # bools
         self.conv = bool(self.conv)
-        self.nicolai_layers = bool(self.nicolai_layers)
+        self.use_local_layers = bool(self.use_local_layers)
         self.conv_concat = bool(self.conv_concat)
         self.dropout = bool(self.dropout)
         self.preproc_layer = bool(self.preproc_layer)
@@ -138,7 +146,7 @@ class LossConfig:
 # -------------------------
 
 @dataclass
-class SparseLocalLayerConfig:
+class LocalLayersConfig:
     num_neighbors_res: int = 25
     num_neighbors_ups: int = 9
     latent_dim: int = 12
@@ -180,6 +188,9 @@ class TrainingConfig:
     burn_in: int = 0
     save_model_every: int = 50
     num_workers: int = 1
+    # Fraction of the train split held out for validation; 0 disables the random
+    # split and falls back to the data.validation folder if available.
+    validation_size: float = 0.1
 
     def __post_init__(self):
         self.batch_size = int(self.batch_size)
@@ -190,6 +201,9 @@ class TrainingConfig:
         self.burn_in = int(self.burn_in)
         self.save_model_every = int(self.save_model_every)
         self.num_workers = int(self.num_workers)
+        self.validation_size = float(self.validation_size)
+        if not 0.0 <= self.validation_size < 1.0:
+            raise ValueError("training.validation_size must be in [0, 1)")
 
 
 @dataclass
@@ -541,6 +555,9 @@ class InferenceConfigV2:
         use_one_hot: bool = False
         one_hot_option: str = "concat"  # concat | argument
         noise_dim: Optional[int] = None
+        # How the previous timestep is fed to temporal models (temporal stages only).
+        # None resolves to "concat" for the first stage and "argument" for later stages.
+        prev_timestep_option: Optional[str] = None
 
         def __post_init__(self):
             self.name = str(self.name)
@@ -570,6 +587,11 @@ class InferenceConfigV2:
 
             if self.noise_dim is not None:
                 self.noise_dim = int(self.noise_dim)
+
+            if self.prev_timestep_option is not None:
+                self.prev_timestep_option = str(self.prev_timestep_option)
+                if self.prev_timestep_option not in {"concat", "argument"}:
+                    raise ValueError("stage.prev_timestep_option must be one of: concat, argument")
 
             if self.checkpoint_source == "pretrained" and not self.checkpoint_path:
                 raise ValueError("stage.checkpoint_path must be provided when stage.checkpoint_source='pretrained'")
@@ -627,12 +649,17 @@ class InferenceConfigV2:
     # Data selection
     split: str = "test"  # test | inference
     submode: Optional[str] = None
+    submodes: Optional[List[str]] = None  # takes precedence over submode if set
     batch_size: Optional[int] = None
     data_modes: DataModes = field(default_factory=DataModes)
 
     # Hierarchical inference orchestration.
     hierarchical: bool = False
     stages: List[StageConfig] = field(default_factory=list)
+    # Temporal (autoregressive) evaluation: stages_temporal is a prefix list parallel to
+    # stages (length 1 = temporal coarse only, full length = temporal in all stages).
+    temporal: bool = False
+    stages_temporal: List[StageConfig] = field(default_factory=list)
     output_subdir: str = "hierarchical_eval_v2"
     sample_size: int = 9
 
@@ -654,6 +681,9 @@ class InferenceConfigV2:
         if self.submode is not None:
             self.submode = str(self.submode)
 
+        if self.submodes is not None:
+            self.submodes = [str(s) for s in self.submodes]
+
         if self.batch_size is not None:
             self.batch_size = int(self.batch_size)
 
@@ -670,6 +700,20 @@ class InferenceConfigV2:
             ]
         else:
             raise ValueError("inference.stages must be a list")
+
+        self.temporal = bool(self.temporal)
+        if isinstance(self.stages_temporal, list):
+            self.stages_temporal = [
+                s if isinstance(s, InferenceConfigV2.StageConfig) else InferenceConfigV2.StageConfig(**(s or {}))
+                for s in self.stages_temporal
+            ]
+        else:
+            raise ValueError("inference.stages_temporal must be a list")
+        if self.temporal and not self.stages_temporal:
+            raise ValueError("inference.stages_temporal must be provided when inference.temporal=true")
+        if self.stages_temporal and len(self.stages_temporal) > len(self.stages):
+            raise ValueError("inference.stages_temporal must not be longer than inference.stages")
+
         self.output_subdir = str(self.output_subdir)
         self.sample_size = int(self.sample_size)
         if self.sample_size < 1:
@@ -691,7 +735,7 @@ class ConfigV2:
     data: DataConfigV2 = field(default_factory=DataConfigV2)
     model: ModelConfig = field(default_factory=ModelConfig)
     loss: LossConfig = field(default_factory=LossConfig)
-    sparse_layers: SparseLocalLayerConfig = field(default_factory=SparseLocalLayerConfig)
+    local_layers: LocalLayersConfig = field(default_factory=LocalLayersConfig)
     training: TrainingConfig = field(default_factory=TrainingConfig)
     inference: InferenceConfigV2 = field(default_factory=InferenceConfigV2)
 
@@ -716,10 +760,10 @@ class ConfigV2:
         if self.loss is None:
             self.loss = LossConfig()
 
-        if isinstance(self.sparse_layers, dict):
-            self.sparse_layers = SparseLocalLayerConfig(**self.sparse_layers)
-        if self.sparse_layers is None:
-            self.sparse_layers = SparseLocalLayerConfig()
+        if isinstance(self.local_layers, dict):
+            self.local_layers = LocalLayersConfig(**self.local_layers)
+        if self.local_layers is None:
+            self.local_layers = LocalLayersConfig()
 
         if isinstance(self.training, dict):
             self.training = TrainingConfig(**self.training)
