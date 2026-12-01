@@ -9,7 +9,6 @@ data:
   variables_lr: ["pr"]
   kernel_size_lr: 16
   kernel_size_hr: 8
-  return_timepair: false
 
   cordex:
     root: "/path/to/cordex-root"

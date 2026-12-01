@@ -3,7 +3,7 @@ inherits_from: "config_train_v2_example.yaml"
 # Inference overrides only.
 inference:
   checkpoint_source: train_output
-  train_run_dir: "results/eng_2step/super/lr16_hr8/var-tas_pr_sfcWind_rsds/example_run/"
+  train_run_dir: "results/eng/super/lr16_hr8/var-tas_pr_sfcWind_rsds/example_run/"
   split: inference
   submode: new_region_a
   batch_size: 1024

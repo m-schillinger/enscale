@@ -41,7 +41,7 @@ inference:
       stage: coarse
       config_path: "config_train_coarse.yaml"
       checkpoint_source: pretrained
-      checkpoint_path: "/r/scratch/users/mschillinger/projects/checkpoints/coarse/var-tas_pr_sfcWind_rsds/enscale_published/model_399.pt"
+      checkpoint_path: "/r/scratch/users/mschillinger/projects/enscale/checkpoints/coarse/var-tas_pr_sfcWind_rsds/enscale_published/model_399.pt"
       epoch: 399
       vars_as_channels: false
       use_one_hot: false
@@ -53,7 +53,7 @@ inference:
       subfolder: "lr16_hr8"
       config_path: "config_train_super_step1.yaml"
       checkpoint_source: pretrained
-      checkpoint_path: "/r/scratch/users/mschillinger/projects/checkpoints/super/lr16_hr8/var-tas_pr_sfcWind_rsds/enscale_published/model_199.pt"
+      checkpoint_path: "/r/scratch/users/mschillinger/projects/enscale/checkpoints/super/lr16_hr8/var-tas_pr_sfcWind_rsds/enscale_published/model_199.pt"
       epoch: 199
       vars_as_channels: false
       use_one_hot: true
@@ -65,7 +65,7 @@ inference:
       subfolder: "lr8_hr4"
       config_path: "config_train_super_step2.yaml"
       checkpoint_source: pretrained
-      checkpoint_path: "/r/scratch/users/mschillinger/projects/checkpoints/super/lr8_hr4/var-tas_pr_sfcWind_rsds/enscale_published/model_199.pt"
+      checkpoint_path: "/r/scratch/users/mschillinger/projects/enscale/checkpoints/super/lr8_hr4/var-tas_pr_sfcWind_rsds/enscale_published/model_199.pt"
       epoch: 199
       vars_as_channels: false
       use_one_hot: true
@@ -77,7 +77,7 @@ inference:
       subfolder: "lr4_hr2"
       config_path: "config_train_super_step3.yaml"
       checkpoint_source: pretrained
-      checkpoint_path: "/r/scratch/users/mschillinger/projects/checkpoints/super/lr4_hr2/var-tas_pr_sfcWind_rsds/enscale_published/model_199.pt"
+      checkpoint_path: "/r/scratch/users/mschillinger/projects/enscale/checkpoints/super/lr4_hr2/var-tas_pr_sfcWind_rsds/enscale_published/model_199.pt"
       epoch: 199
       vars_as_channels: false
       use_one_hot: true
@@ -89,7 +89,7 @@ inference:
       subfolder: "lr2_hr1"
       config_path: "config_train_super_step4.yaml"
       checkpoint_source: pretrained
-      checkpoint_path: "/r/scratch/users/mschillinger/projects/checkpoints/super/lr2_hr1/var-tas_pr_sfcWind_rsds/enscale_published/model_99.pt"
+      checkpoint_path: "/r/scratch/users/mschillinger/projects/enscale/checkpoints/super/lr2_hr1/var-tas_pr_sfcWind_rsds/enscale_published/model_99.pt"
       epoch: 99
       vars_as_channels: false
       use_one_hot: true

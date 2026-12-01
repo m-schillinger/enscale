@@ -10,7 +10,6 @@ data:
   data_dir: "/path/to/data-root"
   kernel_size_lr: 1
   kernel_size_hr: 1
-  return_timepair: false
 
   pattern:
     # {root} resolves to data.data_dir.

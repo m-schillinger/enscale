@@ -9,7 +9,6 @@ data:
   variables_lr: ["tas", "pr"]
   kernel_size_lr: 1
   kernel_size_hr: 1
-  return_timepair: false
 
   # Option A: one LR/HR file used for all variables.
   single_pair:

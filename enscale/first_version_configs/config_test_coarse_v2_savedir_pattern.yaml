@@ -14,7 +14,7 @@ general:
     # Supported placeholders include:
     # {method}, {stage}, {subfolder}, {variables}, {hidden_dim}, {num_layer},
     # {layer_shrinkage}, {avg_constraint}, {norm_method_input}, {norm_method_output},
-    # {save_name}, {conv}, {conv_concat}, {conv_dim}, {nicolai_layers},
+    # {save_name}, {conv}, {conv_concat}, {conv_dim}, {use_local_layers},
     # {num_neighbors_res}, {num_neighbors_ups}, {latent_dim}, {kernel_size_lr}, {kernel_size_hr}
     # If omitted, a stage-specific default pattern is used from utils.build_save_dir.
     save_dir_pattern: "coarse/var-{variables}/hd-{hidden_dim}_num-lay-{num_layer}_norm-out-{norm_method_output}{save_name}/"
@@ -97,7 +97,7 @@ data:
 model:
     method: "eng_2step"
     conv: False
-    nicolai_layers: True
+    use_local_layers: True
     conv_concat: False
     conv_dim: 16
     hidden_dim: 12
@@ -142,7 +142,7 @@ loss:
 # Location-specific layers
 # -------------------------
 
-sparse_layers:
+local_layers:
     num_neighbors_res: 25
     num_neighbors_ups: 9
     latent_dim: 12

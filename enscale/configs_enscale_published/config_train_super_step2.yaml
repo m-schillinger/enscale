@@ -13,7 +13,6 @@ data:
   variables_lr: ["pr"]
   kernel_size_lr: 8
   kernel_size_hr: 4
-  return_timepair: false
   random_state: 42
   data_dir: "/r/scratch/groups/nm/downscaling/cordex-ALPS-allyear"
 
@@ -75,9 +74,9 @@ data:
       gaussian: true
 
 model:
-  method: "eng_2step"
+  method: "eng"
   conv: false
-  nicolai_layers: true
+  use_local_layers: true
   conv_concat: false
   conv_dim: 16
   hidden_dim: 12
@@ -114,7 +113,7 @@ loss:
   patch_size: 8
   calc_raw_loss: false
 
-sparse_layers:
+local_layers:
   num_neighbors_res: 25
   num_neighbors_ups: 9
   latent_dim: 12
@@ -135,4 +134,5 @@ training:
   burn_in: 0
   save_model_every: 50
   num_workers: 0
+  validation_size: 0.1
 

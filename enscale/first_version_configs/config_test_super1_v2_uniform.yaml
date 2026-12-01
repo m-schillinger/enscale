@@ -110,7 +110,7 @@ data:
 model:
     method: "eng_2step"
     conv: False
-    nicolai_layers: True
+    use_local_layers: True
     conv_concat: False
     conv_dim: 16
     hidden_dim: 12
@@ -155,7 +155,7 @@ loss:
 # Location-specific layers
 # -------------------------
 
-sparse_layers:
+local_layers:
     num_neighbors_res: 25
     num_neighbors_ups: 9
     latent_dim: 12
