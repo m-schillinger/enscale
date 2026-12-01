@@ -1,0 +1,158 @@
+inherits_from: "config_train_coarse.yaml"
+
+# Example hierarchical inference config for eval_hierarchical_v2.py.
+# This file demonstrates the staged schema and split/submode data selection.
+
+inference:
+  hierarchical: true
+  output_subdir: "enscale_published"
+  sample_size: 9
+
+  # Data selection for inference loader.
+  split: test
+  submode: interpolation_2030s
+  batch_size: 512
+
+  data_modes:
+    test:
+      default:
+        folder: "test/default"
+        file_suffix: ""
+      submodes:
+        interpolation_2030s:
+          folder: "test/interpolation"
+          file_suffix: "_2030-2039"
+        extrapolation_2090s:
+          folder: "test/extrapolation"
+          file_suffix: "_2090-2099"
+    inference:
+      default:
+        folder: "inference/default"
+        file_suffix: ""
+      submodes:
+        new_region_a:
+          folder: "inference/new_region_a"
+          file_suffix: ""
+
+  # Ordered stage chain (coarse + super-resolution cascade).
+  # config_path is resolved relative to this YAML file.
+  stages:
+    - name: coarse_16
+      stage: coarse
+      config_path: "config_train_coarse.yaml"
+      checkpoint_source: pretrained
+      checkpoint_path: "/r/scratch/users/mschillinger/projects/enscale/checkpoints/coarse/var-tas_pr_sfcWind_rsds/enscale_published/model_399.pt"
+      epoch: 399
+      vars_as_channels: false
+      use_one_hot: false
+      one_hot_option: concat
+      noise_dim: 640
+
+    - name: super_16_to_8
+      stage: super
+      subfolder: "lr16_hr8"
+      config_path: "config_train_super_step1.yaml"
+      checkpoint_source: pretrained
+      checkpoint_path: "/r/scratch/users/mschillinger/projects/enscale/checkpoints/super/lr16_hr8/var-tas_pr_sfcWind_rsds/enscale_published/model_199.pt"
+      epoch: 199
+      vars_as_channels: false
+      use_one_hot: true
+      one_hot_option: argument
+      noise_dim: 320
+
+    - name: super_8_to_4
+      stage: super
+      subfolder: "lr8_hr4"
+      config_path: "config_train_super_step2.yaml"
+      checkpoint_source: pretrained
+      checkpoint_path: "/r/scratch/users/mschillinger/projects/enscale/checkpoints/super/lr8_hr4/var-tas_pr_sfcWind_rsds/enscale_published/model_199.pt"
+      epoch: 199
+      vars_as_channels: false
+      use_one_hot: true
+      one_hot_option: argument
+      noise_dim: 80
+
+    - name: super_4_to_2
+      stage: super
+      subfolder: "lr4_hr2"
+      config_path: "config_train_super_step3.yaml"
+      checkpoint_source: pretrained
+      checkpoint_path: "/r/scratch/users/mschillinger/projects/enscale/checkpoints/super/lr4_hr2/var-tas_pr_sfcWind_rsds/enscale_published/model_199.pt"
+      epoch: 199
+      vars_as_channels: false
+      use_one_hot: true
+      one_hot_option: argument
+      noise_dim: 20
+
+    - name: super_2_to_1
+      stage: super
+      subfolder: "lr2_hr1"
+      config_path: "config_train_super_step4.yaml"
+      checkpoint_source: pretrained
+      checkpoint_path: "/r/scratch/users/mschillinger/projects/enscale/checkpoints/super/lr2_hr1/var-tas_pr_sfcWind_rsds/enscale_published/model_99.pt"
+      epoch: 99
+      vars_as_channels: false
+      use_one_hot: true
+      one_hot_option: argument
+      noise_dim: 5
+
+
+  temporal: false
+  stages_temporal: []
+  Example:
+  temporal: true
+  stages_temporal:
+    - name: coarse_16_temporal
+      stage: coarse_temporal
+      config_path: "config_train_coarse.yaml"  # model.temporal: true
+      checkpoint_source: pretrained
+      checkpoint_path: "/r/scratch/users/mschillinger/projects/enscale/checkpoints/coarse_temporal/var-tas_pr_sfcWind_rsds/enscale_published/model_199.pt"
+      epoch: 499
+      vars_as_channels: false
+      use_one_hot: false
+      one_hot_option: concat
+      noise_dim: 640
+    - name: super_16_to_8_temporal
+      stage: super_temporal
+      subfolder: "lr16_hr8"
+      config_path: "config_train_super_step1.yaml"
+      checkpoint_source: pretrained
+      checkpoint_path: "/r/scratch/users/mschillinger/projects/enscale/checkpoints/super/lr16_hr8/var-tas_pr_sfcWind_rsds/enscale_published/model_199.pt"
+      epoch: 199
+      vars_as_channels: false
+      use_one_hot: true
+      one_hot_option: argument
+      noise_dim: 320
+    - name: super_8_to_4_temporal
+      stage: super_temporal
+      subfolder: "lr8_hr4"
+      config_path: "config_train_super_step2.yaml"
+      checkpoint_source: pretrained
+      checkpoint_path: "/r/scratch/users/mschillinger/projects/enscale/checkpoints/super/lr8_hr4/var-tas_pr_sfcWind_rsds/enscale_published/model_199.pt"
+      epoch: 199
+      vars_as_channels: false
+      use_one_hot: true
+      one_hot_option: argument
+      noise_dim: 80
+    - name: super_4_to_2_temporal
+      stage: super_temporal
+      subfolder: "lr4_hr2"
+      config_path: "config_train_super_step3.yaml"
+      checkpoint_source: pretrained
+      checkpoint_path: "/r/scratch/users/mschillinger/projects/enscale/checkpoints/super/lr4_hr2/var-tas_pr_sfcWind_rsds/enscale_published/model_199.pt"
+      epoch: 199
+      vars_as_channels: false
+      use_one_hot: true
+      one_hot_option: argument
+      noise_dim: 20
+    - name: super_2_to_1_temporal
+      stage: super_temporal
+      subfolder: "lr2_hr1"
+      config_path: "config_train_super_step4.yaml"
+      checkpoint_source: pretrained
+      checkpoint_path: "/r/scratch/users/mschillinger/projects/enscale/checkpoints/super/lr2_hr1/var-tas_pr_sfcWind_rsds/enscale_published/model_99.pt"
+      epoch: 99
+      vars_as_channels: false
+      use_one_hot: true
+      one_hot_option: argument
+      noise_dim: 5
