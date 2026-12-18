@@ -345,6 +345,7 @@ def _build_single_run_loader(
     submode: Optional[str],
     batch_size: int,
     return_timepair: bool = False,
+    inference_mode: bool = True,
 ):
     reader = build_reader_v2(cfg)
     preproc = PreprocessorV2(cfg.data.preprocessing)
@@ -359,7 +360,7 @@ def _build_single_run_loader(
         split=split,
         submode=submode,
         return_timepair=return_timepair,
-        inference_mode=True,
+        inference_mode=inference_mode,
     )
     return DataLoader(
         ds,
@@ -464,6 +465,9 @@ def main():
     if split not in {"test", "inference"}:
         raise ValueError("split must be one of: test, inference")
 
+    # Test split loads real HR targets (enforces their presence); inference uses placeholders.
+    inference_mode = split == "inference"
+
     batch_size = cfg.inference.batch_size or cfg.training.batch_size
     device_name = args.device or ("cuda" if torch.cuda.is_available() else "cpu")
     device = torch.device(device_name)
@@ -474,7 +478,9 @@ def main():
         raise ValueError("Run-spec length mismatch with selected run indices")
 
     # Peek one batch to infer first-stage input dimensionality.
-    warm_loader = _build_single_run_loader(cfg, runs[0], split=split, submode=submodes[0], batch_size=batch_size)
+    warm_loader = _build_single_run_loader(
+        cfg, runs[0], split=split, submode=submodes[0], batch_size=batch_size, inference_mode=inference_mode
+    )
     x0, _, _ = next(iter(warm_loader))
     in_dim = int(x0.shape[1])
 
@@ -512,6 +518,7 @@ def main():
                 "submode": submode,
                 "sample_size": cfg.inference.sample_size,
                 "temporal": cfg.inference.temporal,
+                "targets_loaded": not inference_mode,
                 "stages": stage_manifest,
                 "run_indices": run_indices,
             },
@@ -526,6 +533,7 @@ def main():
                 submode=submode,
                 batch_size=batch_size,
                 return_timepair=cfg.inference.temporal,
+                inference_mode=inference_mode,
             )
 
             n_vars = len(cfg.data.variables)
