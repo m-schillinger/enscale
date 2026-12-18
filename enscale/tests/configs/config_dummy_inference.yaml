@@ -1,0 +1,26 @@
+inherits_from: "config_dummy_pattern.yaml"
+
+inference:
+  split: inference
+  submode: new_region_a
+  batch_size: 4
+  data_modes:
+    test:
+      default:
+        folder: "test/default"
+        file_suffix: ""
+      submodes:
+        interpolation_2030s:
+          folder: "test/interpolation"
+          file_suffix: "_2030-2039"
+        extrapolation_2090s:
+          folder: "test/extrapolation"
+          file_suffix: "_2090-2099"
+    inference:
+      default:
+        folder: "inference/new_region_a"
+        file_suffix: ""
+      submodes:
+        new_region_a:
+          folder: "inference/new_region_a"
+          file_suffix: ""

@@ -113,32 +113,8 @@ class CordexReaderV2(DataReaderV2):
         return xr.open_dataset(path)[var]
 
     def load_time(self, run: RunSpecV2, split: str, submode: Optional[str] = None):
-        mode_cfg = self.resolver.mode(split, submode)
-        tas_path = self._path("tas", run, "hr", split, submode=submode)
-        if os.path.exists(tas_path):
-            return xr.open_dataset(tas_path)["time"]
-
-        # Fallback for inputs without tas HR.
-        lr_template = self._template("lr", mode_cfg)
-        if not lr_template:
-            raise FileNotFoundError("Could not resolve time source: no HR tas and no LR template")
-
-        context = {
-            "root": self.cfg_data.cordex.root,
-            "folder": self._folder_for_kind(mode_cfg, "lr"),
-            "var": self.cfg_data.variables_lr[0] if self.cfg_data.variables_lr else self.cfg_data.variables[0],
-            "gcm": run.gcm,
-            "rcm": run.rcm,
-            "variant": run.variant,
-            "file_suffix": mode_cfg.file_suffix,
-            "split": split,
-            "submode": submode or "",
-        }
-        lr_path = _format_with_optional_var_suffix(
-            lr_template,
-            context,
-            self.resolver.var_suffix(context["var"], "lr"),
-        )
+        lr_var = self.cfg_data.variables_lr[0] if self.cfg_data.variables_lr else self.cfg_data.variables[0]
+        lr_path = self._path(lr_var, run, "lr", split, submode=submode)
         return xr.open_dataset(lr_path)["time"]
 
 
@@ -213,15 +189,7 @@ class PatternReaderV2(DataReaderV2):
         return self._open_var(paths, var)
 
     def load_time(self, run: RunSpecV2, split: str, submode: Optional[str] = None):
-        probe_var = self.cfg_data.variables[0]
-        hr_paths = self._resolve_paths(probe_var, run, "hr", split, submode)
-        if hr_paths:
-            if len(hr_paths) == 1:
-                return xr.open_dataset(hr_paths[0])["time"]
-            ds_list = [xr.open_dataset(p) for p in hr_paths]
-            return xr.concat([d["time"] for d in ds_list], dim=self.cfg_data.pattern.concat_dim)
-
-        lr_probe = self.cfg_data.variables_lr[0] if self.cfg_data.variables_lr else probe_var
+        lr_probe = self.cfg_data.variables_lr[0] if self.cfg_data.variables_lr else self.cfg_data.variables[0]
         lr_paths = self._resolve_paths(lr_probe, run, "lr", split, submode)
         if len(lr_paths) == 1:
             return xr.open_dataset(lr_paths[0])["time"]
@@ -281,11 +249,11 @@ class SinglePairReaderV2(DataReaderV2):
         return xr.open_dataset(path_map[var])[var]
 
     def load_time(self, run: RunSpecV2, split: str, submode: Optional[str] = None):
-        hr_map = self._file_map("hr", split, submode)
-        if not hr_map:
-            raise ValueError("No HR files configured to infer time")
-        first_var = next(iter(hr_map.keys()))
-        return xr.open_dataset(hr_map[first_var])["time"]
+        lr_map = self._file_map("lr", split, submode)
+        if not lr_map:
+            raise ValueError("No LR files configured to infer time")
+        first_var = next(iter(lr_map.keys()))
+        return xr.open_dataset(lr_map[first_var])["time"]
 
 
 class PreprocessorV2:
@@ -366,6 +334,9 @@ class DownscalingDatasetV2(Dataset):
             x = preproc.process_lr(x, v)
             lr_vars.append(x)
 
+        self.x = torch.cat(lr_vars, dim=1)
+        self.lr_dims_per_var = [int(v.reshape(v.shape[0], -1).shape[1]) for v in lr_vars]
+
         hr_vars: List[torch.Tensor] = []
         hr_coarse_vars: List[torch.Tensor] = []
         if not inference_mode:
@@ -374,6 +345,10 @@ class DownscalingDatasetV2(Dataset):
                 y = torch.from_numpy(y.values).float()
                 if y.ndim != 3:
                     raise ValueError(f"Expected HR tensor (time, y, x), got {tuple(y.shape)} for var='{v}'")
+                if y.shape[0] != self.x.shape[0]:
+                    raise ValueError(
+                        f"HR sample length mismatch for var='{v}': expected {self.x.shape[0]} (from LR), got {y.shape[0]}"
+                    )
                 ny, nx = y.shape[-2], y.shape[-1]
                 y = preproc.process_hr(y, v)
                 hr_coarse_vars.append(
@@ -382,9 +357,6 @@ class DownscalingDatasetV2(Dataset):
                 if kernel_size_hr > 1:
                     y = preproc.coarsen(y.view(y.shape[0], ny, nx), kernel_size_hr, kernel_size_hr, 0).view(y.shape[0], -1)
                 hr_vars.append(y.unsqueeze(1))
-
-        self.x = torch.cat(lr_vars, dim=1)
-        self.lr_dims_per_var = [int(v.reshape(v.shape[0], -1).shape[1]) for v in lr_vars]
 
         if inference_mode:
             n = self.x.shape[0]

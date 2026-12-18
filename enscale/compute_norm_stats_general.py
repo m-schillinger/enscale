@@ -205,9 +205,9 @@ def stats_file_name(
 ) -> str:
     if method == "uniform":
         return f"{domain}_norm_uniform_ecdf_{variable}_{scope_tag}_subsample-{subsample_size}{sqrt_tag}.pt"
-    if method == "normalize_scalar":
+    if method == "normalise_scalar":
         return f"{domain}_norm_scalar_{variable}_{scope_tag}{sqrt_tag}.pt"
-    if method == "normalize_pw":
+    if method == "normalise_pw":
         return f"{domain}_norm_pw_{variable}_{scope_tag}{sqrt_tag}.pt"
     raise ValueError(f"Unknown method for naming: {method}")
 
@@ -239,8 +239,8 @@ def main() -> None:
     parser.add_argument(
         "--methods",
         nargs="+",
-        choices=["normalize_scalar", "normalize_pw", "uniform"],
-        default=["normalize_scalar", "normalize_pw", "uniform"],
+        choices=["normalise_scalar", "normalise_pw", "uniform"],
+        default=["normalise_scalar", "normalise_pw", "uniform"],
         help="Normalization stats to compute",
     )
 
@@ -381,12 +381,12 @@ def main() -> None:
                 sqrt_tag = "_sqrt" if apply_sqrt and var in sqrt_vars else ""
 
                 if args.dry_run:
-                    if "normalize_scalar" in args.methods:
-                        fname = stats_file_name(domain, "normalize_scalar", var, sqrt_tag)
+                    if "normalise_scalar" in args.methods:
+                        fname = stats_file_name(domain, "normalise_scalar", var, sqrt_tag)
                         manifest["outputs"].append(str(out_dir / fname))
 
-                    if "normalize_pw" in args.methods:
-                        fname = stats_file_name(domain, "normalize_pw", var, sqrt_tag)
+                    if "normalise_pw" in args.methods:
+                        fname = stats_file_name(domain, "normalise_pw", var, sqrt_tag)
                         manifest["outputs"].append(str(out_dir / fname))
 
                     if "uniform" in args.methods and domain == "hr":
@@ -404,15 +404,15 @@ def main() -> None:
                 data_raw = load_and_stack_variable(files, var)
                 data = maybe_sqrt_transform(data_raw, var, apply_sqrt, sqrt_vars)
 
-                if "normalize_scalar" in args.methods:
+                if "normalise_scalar" in args.methods:
                     stats_scalar = compute_scalar_stats(data)
-                    fname = stats_file_name(domain, "normalize_scalar", var, sqrt_tag)
+                    fname = stats_file_name(domain, "normalise_scalar", var, sqrt_tag)
                     out_path = save_artifact(stats_scalar, out_dir, fname)
                     manifest["outputs"].append(str(out_path))
 
-                if "normalize_pw" in args.methods:
+                if "normalise_pw" in args.methods:
                     stats_pw = compute_pixelwise_stats(data)
-                    fname = stats_file_name(domain, "normalize_pw", var, sqrt_tag)
+                    fname = stats_file_name(domain, "normalise_pw", var, sqrt_tag)
                     out_path = save_artifact(stats_pw, out_dir, fname)
                     manifest["outputs"].append(str(out_path))
 

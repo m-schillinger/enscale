@@ -1,0 +1,27 @@
+general:
+  save_name: "_dummy_single_pair"
+  seed: 42
+
+data:
+  type: single_pair
+  variables: ["tas", "pr"]
+  variables_lr: ["tas", "pr"]
+  kernel_size_lr: 4
+  kernel_size_hr: 1
+  random_state: 42
+
+  single_pair:
+    lr_file: "/r/scratch/users/mschillinger/projects/enscale_codebase/data/single_pair/combined_lr.nc"
+    hr_file: "/r/scratch/users/mschillinger/projects/enscale_codebase/data/single_pair/combined_hr.nc"
+
+  preprocessing:
+    norm_method_input: "primitive"
+    norm_method_output: "primitive"
+    flip_latitude: true
+    use_pre_normalized_lr: false
+    use_pre_normalized_hr: false
+
+training:
+  batch_size: 4
+  num_workers: 0
+  validation_size: 0.2

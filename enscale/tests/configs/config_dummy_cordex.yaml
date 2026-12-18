@@ -1,0 +1,60 @@
+general:
+  save_name: "_dummy_cordex"
+  seed: 42
+
+data:
+  type: cordex_ensemble
+  variables: ["tas", "pr"]
+  variables_lr: ["pr"]
+  kernel_size_lr: 4
+  kernel_size_hr: 2
+  random_state: 42
+
+  cordex:
+    root: "/r/scratch/users/mschillinger/projects/enscale_codebase/data/cordex_ensemble"
+    lr_pattern: "{root}/{folder}/{var}_day_{gcm}_{variant}_rcp85_EUROPE_g025{file_suffix}{var_suffix}.nc"
+    hr_pattern: "{root}/{folder}/{var}_day_EUR-11_{rcm}_{gcm}_{variant}_rcp85_ALPS_cordexgrid{file_suffix}{var_suffix}.nc"
+
+  train:
+    folder_lr: "train"
+    folder_hr: "train_norm_unif"
+    file_suffix: "_train-period"
+
+  validation:
+    folder_lr: "valid"
+    folder_hr: "valid_norm_unif"
+    file_suffix: "_valid-period"
+
+  runs:
+    selection: first_n
+    n_models: 2
+
+  ensemble_encoding:
+    enabled: true
+    scheme: gcm+rcm
+
+  hr_var_suffix_by_var:
+    tas: "_unif"
+    pr: "_unif"
+
+  preprocessing:
+    norm_method_input: "normalise_scalar"
+    norm_method_output: "uniform"
+    normal_transform: true
+    flip_latitude: true
+    use_pre_normalized_lr: false
+    use_pre_normalized_hr: true
+    stats:
+      root: "/r/scratch/users/mschillinger/projects/enscale_codebase/data/norm_stats"
+      pattern:
+        normalise_pw: "{mode}_norm_pw_{var}_all{suffix}.pt"
+        normalise_scalar: "{mode}_norm_scalar_{var}_all{suffix}.pt"
+        uniform: "{mode}_norm_uniform_ecdf_{var}_all_subsample-40{suffix}.pt"
+    post_transform:
+      logit: false
+      gaussian: true
+
+training:
+  batch_size: 8
+  num_workers: 0
+  validation_size: 0.0
