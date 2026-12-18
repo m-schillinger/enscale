@@ -11,7 +11,7 @@
 - grid: regular 2.5 degree lonlat grid (see Zenodo) *to do: upload grid to zenodo*
 - select region: Process with cdo -sellonlatbox,320,50,25,75 or select the equivalent region otherwise.
 
-Note: EnScale currently needs only all five variables.
+Note: The pre-trained EnScale currently needs all five variables.
 
 Put your predictors in a folder; for more details on dataloading, see below.
 
@@ -240,13 +240,13 @@ The normalization statistics are generated with two dedicated scripts:
 - `compute_uniform_prenorm_data.py`: turns HR data into pre-normalized uniform fields using saved ECDF stats. Note: For flexibility, it does not include the logit/normal transform.
 
 Both scripts keep the existing payload formats used by training:
-- `normalize_scalar`: mean/std over the whole field
-- `normalize_pw`: mean/std per pixel
+- `normalise_scalar`: mean/std over the whole field
+- `normalise_pw`: mean/std per pixel
 - `uniform`: ECDF matrix for HR data only
 
 Supported options in `compute_norm_stats_general.py`:
 - HR and LR data
-- `normalize_scalar`, `normalize_pw`, and `uniform`
+- `normalise_scalar`, `normalise_pw`, and `uniform`
 - with and without sqrt
 - HR uniform subsampling via `--subsample-size` (i.e. compute )
 
