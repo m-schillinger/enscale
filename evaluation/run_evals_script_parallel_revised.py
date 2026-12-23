@@ -9,6 +9,7 @@ import os
 from scipy.stats import rankdata
 import pandas as pd
 import re
+import pickle
 from utils import *
 #
 from eval_metrics_funs import *
@@ -179,6 +180,9 @@ if __name__ == '__main__':
     
     parser.add_argument('--filter_outliers', action='store_true',
                         help='Filter outliers in the generated samples.')
+    
+    parser.add_argument('--gcm_extrapolation', action='store_true',
+                        help='Extrapolation to new GCMs outside train data.')
 
     args = parser.parse_args()
 
@@ -257,19 +261,22 @@ if __name__ == '__main__':
             variables = [run_info[args.run_id]['target']]
         content_loss = run_info[args.run_id]['content_loss']
         
-
-    if args.grid_type == 'dd':
-        gcm_rcm_dict = {None: [None]}
-    elif args.grid_type == 'cordexgrid':
-        gcm_rcm_dict = {'CNRM-CM5': ['ALADIN63', 'CCLM4-8-17', 'RegCM4-6'],
-                        'MPI-ESM-LR': ['ALADIN63', 'CCLM4-8-17', 'RegCM4-6'],
-                        'MIROC5': ['CCLM4-8-17', 'REMO2015']
-                        }
-    elif args.grid_type == 'regular-g0d11':
-        gcm_rcm_dict = {'CNRM-CM5': ['ALADIN63', 'RegCM4-6'],
-                        'MPI-ESM-LR': ['ALADIN63', 'CCLM4-8-17', 'RegCM4-6'],
-                        'MIROC5': ['CCLM4-8-17', 'REMO2015']
-                        }
+    if args.gcm_extrapolation:
+        gcm_rcm_dict = {'HadGEM2-ES': ['ALADIN63'],
+                        "CanESM2": ['CCLM4-8-17'],}
+    else:
+        if args.grid_type == 'dd':
+            gcm_rcm_dict = {None: [None]}
+        elif args.grid_type == 'cordexgrid':
+            gcm_rcm_dict = {'CNRM-CM5': ['ALADIN63', 'CCLM4-8-17', 'RegCM4-6'],
+                            'MPI-ESM-LR': ['ALADIN63', 'CCLM4-8-17', 'RegCM4-6'],
+                            'MIROC5': ['CCLM4-8-17', 'REMO2015']
+                            }
+        elif args.grid_type == 'regular-g0d11':
+            gcm_rcm_dict = {'CNRM-CM5': ['ALADIN63', 'RegCM4-6'],
+                            'MPI-ESM-LR': ['ALADIN63', 'CCLM4-8-17', 'RegCM4-6'],
+                            'MIROC5': ['CCLM4-8-17', 'REMO2015']
+                            }
 
     if args.gcm.startswith("trained_on"):
         args.gcm = run_info[args.run_id]['train_GCM']
@@ -428,14 +435,18 @@ if __name__ == '__main__':
                 mode = "test_extrapolation"
 
         # get time vals
-        time_vals = get_dates(selected_rcm, selected_gcm, mode=mode, root = data_path)
+        root_dates = data_path
+        if args.gcm_extrapolation:
+            root_dates = root_dates + "/gcm-extrapolation"
+        time_vals = get_dates(selected_rcm, selected_gcm, mode=mode, root = root_dates)
         time_vals_months = pd.to_datetime(time_vals).month
         
         load_gan = not args.not_load_gan
         load_diffusion = not args.not_load_diffusion
         true_data, gen_data = load_data(selected_gcm, selected_rcm, variables, mode=mode, run_ids=args.run_id, load_gan=load_gan,
                                         load_benchmarks=not args.not_load_benchmarks, load_diffusion=load_diffusion, 
-                                        filter_outliers=args.filter_outliers)
+                                        filter_outliers=args.filter_outliers,
+                                        subfolder = "gcm-extrapolation/" if args.gcm_extrapolation else "")
         if not args.not_load_benchmarks:
             methods_stoch = ['analogues', 'idr'] + args.run_id
         else:
@@ -445,6 +456,7 @@ if __name__ == '__main__':
         if load_diffusion:
             methods_stoch += ["corrdiff"]
             methods_stoch += ["corrdiff_fixed-seeds"]
+            # methods_stoch += ["corrdiff_mini"]
         methods_all = list(gen_data.keys())
         
         print("loaded following methods: " , methods_all)
@@ -781,12 +793,74 @@ if __name__ == '__main__':
                 file_log(fname=log_file_list[var],
                             log_line=f"\n---------- 11. Temporal autocorrelation for {var} {selected_gcm}_{selected_rcm}_{args.period}")
 
-                # Flexible conditional quantile loss function
-                acf_no_pool = eval_acf(true_data, gen_data, var=var, methods=methods, pool_method=None, kernel_size=1)
-                acf_mean_pool = eval_acf(true_data, gen_data, var=var, methods=methods, pool_method="average", kernel_size=10)
-                acf_sp_mean = eval_acf(true_data, gen_data, var=var, methods=methods, pool_method="average", kernel_size=128)
-                
-                res_acf = pd.concat([acf_no_pool, acf_mean_pool, acf_sp_mean], axis = 1)
+                # Compute lag-wise ACF errors (lags 1..20) for raw and HP-filtered time series.
+                acf_no_pool_raw, acf_curves_raw = eval_acf(
+                    true_data,
+                    gen_data,
+                    var=var,
+                    methods=methods,
+                    pool_method=None,
+                    kernel_size=1,
+                    max_lag=20,
+                    filter_window=None,
+                    n_samples=args.num_samples,
+                    return_curves=True,
+                )
+                acf_no_pool_hp, acf_curves_hp = eval_acf(
+                    true_data,
+                    gen_data,
+                    var=var,
+                    methods=methods,
+                    pool_method=None,
+                    kernel_size=1,
+                    max_lag=20,
+                    filter_window=30,
+                    n_samples=args.num_samples,
+                    return_curves=True,
+                )
+
+                res_acf = pd.concat([acf_no_pool_raw, acf_no_pool_hp], axis=1)
+
+                # Save actual ACF curves to disk (not error tables).
+                acf_prefix = f"11_{var}_{selected_gcm}_{selected_rcm}_{args.period}"
+                true_acf_raw = acf_curves_raw["true"]
+                true_acf_hp = acf_curves_hp["true"]
+
+                np.save(os.path.join(out_path_list[var], f"{acf_prefix}_true_acf_raw.npy"), true_acf_raw)
+                np.save(os.path.join(out_path_list[var], f"{acf_prefix}_true_acf_hp30.npy"), true_acf_hp)
+
+                acf_curves = {
+                    "lags": acf_curves_raw["lags"],
+                    "true": {"raw": true_acf_raw, "hp30": true_acf_hp},
+                    "generated": {},
+                }
+
+                for method in methods:
+                    gen_acf_raw = acf_curves_raw["generated"][method]
+                    gen_acf_hp = acf_curves_hp["generated"][method]
+
+                    np.save(
+                        os.path.join(out_path_list[var], f"{acf_prefix}_{method}_gen_acf_raw.npy"),
+                        gen_acf_raw,
+                    )
+                    np.save(
+                        os.path.join(out_path_list[var], f"{acf_prefix}_{method}_gen_acf_hp30.npy"),
+                        gen_acf_hp,
+                    )
+
+                    acf_curves["generated"][method] = {"raw": gen_acf_raw, "hp30": gen_acf_hp}
+
+                acf_pickle_file = os.path.join(out_path_list[var], f"{acf_prefix}_acf-curves.pkl")
+                with open(acf_pickle_file, 'wb') as f:
+                    pickle.dump(acf_curves, f)
+
+                file_log(
+                    fname=log_file_list[var],
+                    log_line=(
+                        "Saved ACF curves (true/gen, raw/hp30) and bundle: "
+                        f"{acf_pickle_file}"
+                    ),
+                )
                 
                 file_log(fname=log_file_list[var], log_line=f"{res_acf = }\n")
 
@@ -897,10 +971,10 @@ if __name__ == '__main__':
                             log_line=f"\n---------- 17. Quantiles for {var} {selected_gcm}_{selected_rcm}_{args.period}")
 
                 quantiles_winter = eval_quantiles_marginal(true_data, gen_data, var=var, methods=methods, 
-                                                    quantiles=[0.05, 0.95], months = [12,1,2], time_vals_months = time_vals_months)
+                                                    quantiles=[0.01, 0.05, 0.95, 0.99], months = [12,1,2], time_vals_months = time_vals_months)
                 
                 quantiles_summer = eval_quantiles_marginal(true_data, gen_data, var=var, methods=methods, 
-                                                    quantiles=[0.05, 0.95], months = [6,7,8], time_vals_months = time_vals_months)
+                                                    quantiles=[0.01, 0.05, 0.95, 0.99], months = [6,7,8], time_vals_months = time_vals_months)
                 
                 quantiles = pd.concat([quantiles_winter, quantiles_summer], axis = 1)
                 file_log(fname=log_file_list[var], log_line=f"{quantiles = }\n")
@@ -1262,278 +1336,299 @@ if __name__ == '__main__':
         # Concatenate results for each metric and variable
         # Initialize dicts to hold concatenated DataFrames
         concatenated_results = defaultdict(dict)
-
+        
         for key in all_results[0].keys():
             for var in all_results[0][key].keys():
                 dfs = [res[key][var] for res in all_results if key in res and var in res[key]]
                 concatenated_results[key][var] = dfs
-        # Now you can use concatenated_results["es"]["tas"], concatenated_results["mse"]["pr"], etc.
-        # For example, to replace df_lists_es, df_lists_mse, etc.:
-        df_lists_es = concatenated_results.get("es", {})
-        df_lists_mse = concatenated_results.get("mse", {})
-        df_lists_crps = concatenated_results.get("crps", {})
-        df_lists_rh = concatenated_results.get("rh", {})
-        df_lists_spatial_metrics = concatenated_results.get("spatial_metrics", {})
-        df_lists_acfs = concatenated_results.get("acfs", {})
-        df_lists_psd = concatenated_results.get("psd", {})
-        df_lists_quantiles = concatenated_results.get("quantiles", {})
-        df_lists_pw_corr = concatenated_results.get("pw_corr", {})
-        df_lists_rh_diffs = concatenated_results.get("rh_diffs", {})
-        df_lists_copula_vars = concatenated_results.get("copula_vars", {})
-        
+
+    # all_results = []
+    # all_logs = []
     
-        for logs in all_logs:   # keeps executor order
-            for fname, log_line, print_line in logs:
-                if print_line:
-                    print(log_line)
-                with open(fname, "a") as f:
-                    print(log_line, file=f)
+    # for selected_gcm in gcm_rcm_dict.keys():
+    #     for selected_rcm in gcm_rcm_dict[selected_gcm]:
+    #         if args.gcm == 'all' and args.rcm == 'all':
+    #             pass
+    #         elif not (selected_gcm == args.gcm and selected_rcm == args.rcm):
+    #             continue
+    #         results_dict, logs = process_gcm_rcm(selected_gcm, selected_rcm)
+    #         all_results.append(results_dict)
+    #         all_logs.append(logs)
 
-                    
-        ###### GET AVERAGES OVER ALL RUNS FOR SOME METRICS #####
-        
-        ##################################################################################################################
-        # 2. MSE
-        if args.calc_mse or args.run_all:
-            for var in variables:
-                file_log(fname=log_file_list[var],
-                            log_line=f"\n---------- 2. MSE for {var} averaged {args.period}")
-                df_all = postproc_df(df_lists_mse[var])
-                file_log(fname=log_file_list[var], log_line=df_all)
+    # concatenated_results = defaultdict(dict)
+    
+    # for key in all_results[0].keys():
+    #     for var in all_results[0][key].keys():
+    #         dfs = [res[key][var] for res in all_results if key in res and var in res[key]]
+    #         concatenated_results[key][var] = dfs
+            
+    # Now you can use concatenated_results["es"]["tas"], concatenated_results["mse"]["pr"], etc.
+    # For example, to replace df_lists_es, df_lists_mse, etc.:
+    df_lists_es = concatenated_results.get("es", {})
+    df_lists_mse = concatenated_results.get("mse", {})
+    df_lists_crps = concatenated_results.get("crps", {})
+    df_lists_rh = concatenated_results.get("rh", {})
+    df_lists_spatial_metrics = concatenated_results.get("spatial_metrics", {})
+    df_lists_acfs = concatenated_results.get("acfs", {})
+    df_lists_psd = concatenated_results.get("psd", {})
+    df_lists_quantiles = concatenated_results.get("quantiles", {})
+    df_lists_pw_corr = concatenated_results.get("pw_corr", {})
+    df_lists_rh_diffs = concatenated_results.get("rh_diffs", {})
+    df_lists_copula_vars = concatenated_results.get("copula_vars", {})
+    
 
-                if args.project_specifier == 'maybritt':
-                    output_line = f'average_{args.period}_{run_id_name}\n{df_all.to_string()}'
+    for logs in all_logs:   # keeps executor order
+        for fname, log_line, print_line in logs:
+            if print_line:
+                print(log_line)
+            with open(fname, "a") as f:
+                print(log_line, file=f)
 
-                file_log(fname=overview_mse_file_list[var],
-                            log_line=output_line,
-                            print_line=False)
                 
-        ##################################################################################################################
-        # 3. ES
-        if args.calc_es or args.run_all:
-            for var in variables:
-                file_log(fname=log_file_list[var],
-                            log_line=f"\n---------- 3. ES for {var} averaged {args.period}")
-                df_all = postproc_df(df_lists_es[var])
-                file_log(fname=log_file_list[var], log_line=df_all)
+    ###### GET AVERAGES OVER ALL RUNS FOR SOME METRICS #####
+    
+    ##################################################################################################################
+    # 2. MSE
+    if args.calc_mse or args.run_all:
+        for var in variables:
+            file_log(fname=log_file_list[var],
+                        log_line=f"\n---------- 2. MSE for {var} averaged {args.period}")
+            df_all = postproc_df(df_lists_mse[var])
+            file_log(fname=log_file_list[var], log_line=df_all)
 
-                if args.project_specifier == 'maybritt':
-                    output_line = f'average_{args.period}_{run_id_name}\n{df_all.to_string()}'
+            if args.project_specifier == 'maybritt':
+                output_line = f'average_{args.period}_{run_id_name}\n{df_all.to_string()}'
 
-                file_log(fname=overview_es_file_list[var],
-                            log_line=output_line,
-                            print_line=False)
-                
-        ##################################################################################################################
-        # 7. CRPS
-        if args.calc_crps or args.run_all:
-            for var in variables:
-                file_log(fname=log_file_list[var],
-                            log_line=f"\n---------- 7. CRPS for {var} averaged {args.period}")
-                df_all = postproc_df(df_lists_crps[var])
-                file_log(fname=log_file_list[var], log_line=df_all)
+            file_log(fname=overview_mse_file_list[var],
+                        log_line=output_line,
+                        print_line=False)
+            
+    ##################################################################################################################
+    # 3. ES
+    if args.calc_es or args.run_all:
+        for var in variables:
+            file_log(fname=log_file_list[var],
+                        log_line=f"\n---------- 3. ES for {var} averaged {args.period}")
+            df_all = postproc_df(df_lists_es[var])
+            file_log(fname=log_file_list[var], log_line=df_all)
 
-                if args.project_specifier == 'maybritt':
-                    output_line = f'average_{args.period}_{run_id_name}\n{df_all.to_string()}'
+            if args.project_specifier == 'maybritt':
+                output_line = f'average_{args.period}_{run_id_name}\n{df_all.to_string()}'
 
-                file_log(fname=overview_crps_window_pool_file_list[var],
-                            log_line=output_line,
-                            print_line=False)
-                
-        ##################################################################################################################
-        # 8. RH summary
-        if args.plot_ranks or args.run_all:
-            for var in variables:
-                file_log(fname=log_file_list[var],
-                            log_line=f"\n---------- 8. Rank hisograms for {var} averaged {args.period}")
-                df_all = postproc_df(df_lists_rh[var])
-                file_log(fname=log_file_list[var], log_line=df_all)
+            file_log(fname=overview_es_file_list[var],
+                        log_line=output_line,
+                        print_line=False)
+            
+    ##################################################################################################################
+    # 7. CRPS
+    if args.calc_crps or args.run_all:
+        for var in variables:
+            file_log(fname=log_file_list[var],
+                        log_line=f"\n---------- 7. CRPS for {var} averaged {args.period}")
+            df_all = postproc_df(df_lists_crps[var])
+            file_log(fname=log_file_list[var], log_line=df_all)
 
-                if args.project_specifier == 'maybritt':
-                    output_line = f'average_{args.period}_{run_id_name}\n{df_all.to_string()}'
+            if args.project_specifier == 'maybritt':
+                output_line = f'average_{args.period}_{run_id_name}\n{df_all.to_string()}'
 
-                file_log(fname=overview_ranks_file_list[var],
-                            log_line=output_line,
-                            print_line=False)        
-        
-        ##################################################################################################################
-        # 10. Spatial metrics
-        if args.calc_spatial_metrics or args.run_all:
-            for var in variables:
-                file_log(fname=log_file_list[var],
-                            log_line=f"\n---------- 10. Spatial metrics for {var} averaged {args.period}")
-                df_all = postproc_df(df_lists_spatial_metrics[var])
-                file_log(fname=log_file_list[var], log_line=df_all)
+            file_log(fname=overview_crps_window_pool_file_list[var],
+                        log_line=output_line,
+                        print_line=False)
+            
+    ##################################################################################################################
+    # 8. RH summary
+    if args.plot_ranks or args.run_all:
+        for var in variables:
+            file_log(fname=log_file_list[var],
+                        log_line=f"\n---------- 8. Rank hisograms for {var} averaged {args.period}")
+            df_all = postproc_df(df_lists_rh[var])
+            file_log(fname=log_file_list[var], log_line=df_all)
 
-                if args.project_specifier == 'maybritt':
-                    output_line = f'average_{args.period}_{run_id_name}\n{df_all.to_string()}'
+            if args.project_specifier == 'maybritt':
+                output_line = f'average_{args.period}_{run_id_name}\n{df_all.to_string()}'
 
-                file_log(fname=overview_spatial_metrics_file_list[var],
-                            log_line=output_line,
-                            print_line=False)
-                
-        
-        ##################################################################################################################
-        # 11. ACF
-        if args.calc_acf or args.run_all:
-            for var in variables:
-                file_log(fname=log_file_list[var],
-                            log_line=f"\n---------- 11. ACFs {var} averaged {args.period}")
-                df_all = postproc_df(df_lists_acfs[var])
-                file_log(fname=log_file_list[var], log_line=df_all)
+            file_log(fname=overview_ranks_file_list[var],
+                        log_line=output_line,
+                        print_line=False)        
+    
+    ##################################################################################################################
+    # 10. Spatial metrics
+    if args.calc_spatial_metrics or args.run_all:
+        for var in variables:
+            file_log(fname=log_file_list[var],
+                        log_line=f"\n---------- 10. Spatial metrics for {var} averaged {args.period}")
+            df_all = postproc_df(df_lists_spatial_metrics[var])
+            file_log(fname=log_file_list[var], log_line=df_all)
 
-                if args.project_specifier == 'maybritt':
-                    output_line = f'average_{args.period}_{run_id_name}\n{df_all.to_string()}'
+            if args.project_specifier == 'maybritt':
+                output_line = f'average_{args.period}_{run_id_name}\n{df_all.to_string()}'
 
-                file_log(fname=overview_acf_file_list[var],
-                            log_line=output_line,
-                            print_line=False)
-                
-        ##################################################################################################################
-        # 12. PSD
-        if args.plot_power_spectrum or args.run_all:
-            for var in variables:
-                file_log(fname=log_file_list[var],
-                            log_line=f"\n---------- 12. PSD for {var} averaged {args.period}")
-                df_all = postproc_df(df_lists_psd[var])
-                file_log(fname=log_file_list[var], log_line=df_all)
+            file_log(fname=overview_spatial_metrics_file_list[var],
+                        log_line=output_line,
+                        print_line=False)
+            
+    
+    ##################################################################################################################
+    # 11. ACF
+    if args.calc_acf or args.run_all:
+        for var in variables:
+            file_log(fname=log_file_list[var],
+                        log_line=f"\n---------- 11. ACFs {var} averaged {args.period}")
+            df_all = postproc_df(df_lists_acfs[var])
+            file_log(fname=log_file_list[var], log_line=df_all)
 
-                if args.project_specifier == 'maybritt':
-                    output_line = f'average_{args.period}_{run_id_name}\n{df_all.to_string()}'
+            if args.project_specifier == 'maybritt':
+                output_line = f'average_{args.period}_{run_id_name}\n{df_all.to_string()}'
 
-                file_log(fname=overview_psd_file_list[var],
-                            log_line=output_line,
-                            print_line=False)
-                
-        ##################################################################################################################
-        # 17. Quantiles
-        if args.calc_quantiles or args.run_all:
-            for var in variables:
-                file_log(fname=log_file_list[var],
-                            log_line=f"\n---------- 17. Quantiles for {var} averaged {args.period}")
-                df_all = postproc_df(df_lists_quantiles[var])
-                file_log(fname=log_file_list[var], log_line=df_all)
+            file_log(fname=overview_acf_file_list[var],
+                        log_line=output_line,
+                        print_line=False)
+            
+    ##################################################################################################################
+    # 12. PSD
+    if args.plot_power_spectrum or args.run_all:
+        for var in variables:
+            file_log(fname=log_file_list[var],
+                        log_line=f"\n---------- 12. PSD for {var} averaged {args.period}")
+            df_all = postproc_df(df_lists_psd[var])
+            file_log(fname=log_file_list[var], log_line=df_all)
 
-                if args.project_specifier == 'maybritt':
-                    output_line = f'average_{args.period}_{run_id_name}\n{df_all.to_string()}'
+            if args.project_specifier == 'maybritt':
+                output_line = f'average_{args.period}_{run_id_name}\n{df_all.to_string()}'
 
-                file_log(fname=overview_quantiles_file_list[var],
-                            log_line=output_line,
-                            print_line=False)
-                
-        ##################################################################################################################
-        # 13. Correlations between variables
-        
-        if args.calc_corrs or args.run_all:
-            for var_pair in variable_pairs:
-                var = var_pair[0]
-                file_log(fname=log_file_list[var],
-                            log_line=f"\n---------- 13. correlation for {var_pair[0]} with {var_pair[1]} averaged {args.period}")
-                df_all = postproc_df(df_lists_pw_corr[var_pair])
-                file_log(fname=log_file_list[var], log_line=df_all)
+            file_log(fname=overview_psd_file_list[var],
+                        log_line=output_line,
+                        print_line=False)
+            
+    ##################################################################################################################
+    # 17. Quantiles
+    if args.calc_quantiles or args.run_all:
+        for var in variables:
+            file_log(fname=log_file_list[var],
+                        log_line=f"\n---------- 17. Quantiles for {var} averaged {args.period}")
+            df_all = postproc_df(df_lists_quantiles[var])
+            file_log(fname=log_file_list[var], log_line=df_all)
 
-                if args.project_specifier == 'maybritt':
-                    output_line = f'average_{args.period}_{run_id_name}\n{df_all.to_string()}'
+            if args.project_specifier == 'maybritt':
+                output_line = f'average_{args.period}_{run_id_name}\n{df_all.to_string()}'
 
-                file_log(fname=overview_correlations_file_list[var_pair],
-                            log_line=output_line,
-                            print_line=False)
-        
-        ##################################################################################################################
-        # 15. RH differences
-        
-        if args.rh_var_diffs or args.run_all:
-            for var_pair in variable_pairs:
-                var = var_pair[0]
-                file_log(fname=log_file_list[var],
-                            log_line=f"\n---------- 15. calibration of difference for {var_pair[0]} with {var_pair[1]} averaged {args.period}")
-                df_all = postproc_df(df_lists_rh_diffs[var_pair])
-                file_log(fname=log_file_list[var], log_line=df_all)
-
-                if args.project_specifier == 'maybritt':
-                    output_line = f'average_{args.period}_{run_id_name}\n{df_all.to_string()}'
-
-                file_log(fname=overview_rh_diffs_file_list[var_pair],
-                            log_line=output_line,
-                            print_line=False)
-        
-        
-        ##################################################################################################################
-        # Compile and save concatenated DataFrame
-        if any([args.calc_mse, args.calc_es, args.calc_crps, args.plot_ranks, args.calc_spatial_metrics, args.calc_acf,
-                args.plot_power_spectrum, args.calc_quantiles]) or args.run_all:
-            for var in variables:
-                dfs_to_concat = []
-
-                if args.calc_mse or args.run_all:
-                    dfs_to_concat.append(postproc_df(df_lists_mse[var]))
-
-                if args.calc_es or args.run_all:
-                    dfs_to_concat.append(postproc_df(df_lists_es[var]))
-
-                if args.calc_crps or args.run_all:
-                    dfs_to_concat.append(postproc_df(df_lists_crps[var]))
-                    
-                if args.plot_ranks or args.run_all:
-                    dfs_to_concat.append(postproc_df(df_lists_rh[var]))
-
-                if args.calc_spatial_metrics or args.run_all:
-                    dfs_to_concat.append(postproc_df(df_lists_spatial_metrics[var]))
-                    
-                if args.calc_acf or args.run_all:
-                    dfs_to_concat.append(postproc_df(df_lists_acfs[var]))
-
-                if args.plot_power_spectrum or args.run_all:
-                    dfs_to_concat.append(postproc_df(df_lists_psd[var]))
-
-                if args.calc_quantiles or args.run_all:
-                    dfs_to_concat.append(postproc_df(df_lists_quantiles[var]))
-
-                if dfs_to_concat:
-                    concatenated_df = pd.concat(dfs_to_concat, axis=1)
-                    metrics_str = ""
-                    if args.calc_mse or args.run_all:
-                        metrics_str += "2"
-                    if args.calc_es or args.run_all:
-                        metrics_str += "3"
-                    if args.calc_crps or args.run_all:
-                        metrics_str += "7"
-                    if args.plot_ranks or args.run_all:
-                        metrics_str += "8"
-                    if args.calc_spatial_metrics or args.run_all:
-                        metrics_str += "10"
-                    if args.calc_acf or args.run_all:
-                        metrics_str += "11"
-                    if args.plot_power_spectrum or args.run_all:
-                        metrics_str += "12"
-                    if args.calc_quantiles or args.run_all:
-                        metrics_str += "17"
-                    concatenated_df.to_csv(os.path.join(out_path, f"{var}/concatenated_results_{args.period}_{run_id_name}_{metrics_str}.csv"))
-                    
-        ##################################################################################################################
-        # Compile and save concatenated DataFrame for multivariate eval
-        dfs_to_concat = []
-
+            file_log(fname=overview_quantiles_file_list[var],
+                        log_line=output_line,
+                        print_line=False)
+            
+    ##################################################################################################################
+    # 13. Correlations between variables
+    
+    if args.calc_corrs or args.run_all:
         for var_pair in variable_pairs:
             var = var_pair[0]
+            file_log(fname=log_file_list[var],
+                        log_line=f"\n---------- 13. correlation for {var_pair[0]} with {var_pair[1]} averaged {args.period}")
+            df_all = postproc_df(df_lists_pw_corr[var_pair])
+            file_log(fname=log_file_list[var], log_line=df_all)
 
-            if args.calc_corrs or args.run_all:
-                corr_res_pair = postproc_df(df_lists_pw_corr[var_pair])
-                corr_res_pair["var1"] = var_pair[0]
-                corr_res_pair["var2"] = var_pair[1]
-                dfs_to_concat.append(corr_res_pair)
+            if args.project_specifier == 'maybritt':
+                output_line = f'average_{args.period}_{run_id_name}\n{df_all.to_string()}'
+
+            file_log(fname=overview_correlations_file_list[var_pair],
+                        log_line=output_line,
+                        print_line=False)
+    
+    ##################################################################################################################
+    # 15. RH differences
+    
+    if args.rh_var_diffs or args.run_all:
+        for var_pair in variable_pairs:
+            var = var_pair[0]
+            file_log(fname=log_file_list[var],
+                        log_line=f"\n---------- 15. calibration of difference for {var_pair[0]} with {var_pair[1]} averaged {args.period}")
+            df_all = postproc_df(df_lists_rh_diffs[var_pair])
+            file_log(fname=log_file_list[var], log_line=df_all)
+
+            if args.project_specifier == 'maybritt':
+                output_line = f'average_{args.period}_{run_id_name}\n{df_all.to_string()}'
+
+            file_log(fname=overview_rh_diffs_file_list[var_pair],
+                        log_line=output_line,
+                        print_line=False)
+    
+    
+    ##################################################################################################################
+    # Compile and save concatenated DataFrame
+    if any([args.calc_mse, args.calc_es, args.calc_crps, args.plot_ranks, args.calc_spatial_metrics, args.calc_acf,
+            args.plot_power_spectrum, args.calc_quantiles]) or args.run_all:
+        for var in variables:
+            dfs_to_concat = []
+
+            if args.calc_mse or args.run_all:
+                dfs_to_concat.append(postproc_df(df_lists_mse[var]))
+
+            if args.calc_es or args.run_all:
+                dfs_to_concat.append(postproc_df(df_lists_es[var]))
+
+            if args.calc_crps or args.run_all:
+                dfs_to_concat.append(postproc_df(df_lists_crps[var]))
                 
-            if args.rh_var_diffs or args.run_all:
-                rh_diff_res_pair = postproc_df(df_lists_rh_diffs[var_pair])
-                rh_diff_res_pair["var1"] = var_pair[0]
-                rh_diff_res_pair["var2"] = var_pair[1]
-                dfs_to_concat.append(rh_diff_res_pair)
+            if args.plot_ranks or args.run_all:
+                dfs_to_concat.append(postproc_df(df_lists_rh[var]))
 
-        if dfs_to_concat:
-            concatenated_df = pd.concat(dfs_to_concat, axis=0)
-            metrics_str = ""
-            if args.calc_corrs or args.run_all:
-                metrics_str += "13"
-            if args.rh_var_diffs or args.run_all:
-                metrics_str += "15"
-            concatenated_df.to_csv(os.path.join(out_path, f"multivariate_concatenated_results_{args.period}_{run_id_name}_{metrics_str}.csv"))
+            if args.calc_spatial_metrics or args.run_all:
+                dfs_to_concat.append(postproc_df(df_lists_spatial_metrics[var]))
+                
+            if args.calc_acf or args.run_all:
+                dfs_to_concat.append(postproc_df(df_lists_acfs[var]))
+
+            if args.plot_power_spectrum or args.run_all:
+                dfs_to_concat.append(postproc_df(df_lists_psd[var]))
+
+            if args.calc_quantiles or args.run_all:
+                dfs_to_concat.append(postproc_df(df_lists_quantiles[var]))
+
+            if dfs_to_concat:
+                concatenated_df = pd.concat(dfs_to_concat, axis=1)
+                metrics_str = ""
+                if args.calc_mse or args.run_all:
+                    metrics_str += "2"
+                if args.calc_es or args.run_all:
+                    metrics_str += "3"
+                if args.calc_crps or args.run_all:
+                    metrics_str += "7"
+                if args.plot_ranks or args.run_all:
+                    metrics_str += "8"
+                if args.calc_spatial_metrics or args.run_all:
+                    metrics_str += "10"
+                if args.calc_acf or args.run_all:
+                    metrics_str += "11"
+                if args.plot_power_spectrum or args.run_all:
+                    metrics_str += "12"
+                if args.calc_quantiles or args.run_all:
+                    metrics_str += "17"
+                concatenated_df.to_csv(os.path.join(out_path, f"{var}/concatenated_results_{args.period}_{run_id_name}_{metrics_str}.csv"))
+                
+    ##################################################################################################################
+    # Compile and save concatenated DataFrame for multivariate eval
+    dfs_to_concat = []
+
+    for var_pair in variable_pairs:
+        var = var_pair[0]
+
+        if args.calc_corrs or args.run_all:
+            corr_res_pair = postproc_df(df_lists_pw_corr[var_pair])
+            corr_res_pair["var1"] = var_pair[0]
+            corr_res_pair["var2"] = var_pair[1]
+            dfs_to_concat.append(corr_res_pair)
+            
+        if args.rh_var_diffs or args.run_all:
+            rh_diff_res_pair = postproc_df(df_lists_rh_diffs[var_pair])
+            rh_diff_res_pair["var1"] = var_pair[0]
+            rh_diff_res_pair["var2"] = var_pair[1]
+            dfs_to_concat.append(rh_diff_res_pair)
+
+    if dfs_to_concat:
+        concatenated_df = pd.concat(dfs_to_concat, axis=0)
+        metrics_str = ""
+        if args.calc_corrs or args.run_all:
+            metrics_str += "13"
+        if args.rh_var_diffs or args.run_all:
+            metrics_str += "15"
+        concatenated_df.to_csv(os.path.join(out_path, f"multivariate_concatenated_results_{args.period}_{run_id_name}_{metrics_str}.csv"))

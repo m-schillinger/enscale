@@ -3,7 +3,9 @@ from eval_funs import cond_energy_score_batch, cond_energy_score
 import pandas as pd
 import properscoring as ps
 import numpy as np
-from scipy.stats import rankdata
+from scipy.stats import rankdata, wasserstein_distance
+from scipy.ndimage import uniform_filter1d
+from joblib import Parallel, delayed
 import pysteps
 import re
 import os
@@ -198,6 +200,156 @@ def eval_crps_boot(true_data, gen_data, var = "tas", methods = None, pool_method
             
         crps = ps.crps_ensemble(true, gen)
         results[f'CRPS_pool-{pool_method}_kernel-{kernel_size}'][method] = crps
+
+    return results
+
+
+def _wasserstein_single_loc(true_loc, gen_loc, bins, distance_mode):
+    """Compute Wasserstein distance for a single spatial location."""
+    if distance_mode == "direct":
+        return wasserstein_distance(true_loc, gen_loc)
+
+    loc_min = min(true_loc.min(), gen_loc.min())
+    loc_max = max(true_loc.max(), gen_loc.max())
+    if loc_max <= loc_min:
+        return wasserstein_distance(true_loc, gen_loc)
+
+    loc_edges = np.linspace(loc_min, loc_max, bins + 1)
+    loc_centers = 0.5 * (loc_edges[:-1] + loc_edges[1:])
+    loc_widths = np.diff(loc_edges)
+
+    true_density, _ = np.histogram(true_loc, bins=loc_edges, density=True)
+    gen_density, _ = np.histogram(gen_loc, bins=loc_edges, density=True)
+
+    return wasserstein_distance(
+        loc_centers,
+        loc_centers,
+        u_weights=true_density * loc_widths,
+        v_weights=gen_density * loc_widths,
+    )
+
+
+def eval_wasserstein_hist(
+    true_data,
+    gen_data,
+    var="tas",
+    methods=None,
+    bins=60,
+    n_samples=3,
+    n_locs=None,
+    seed=42,
+    distance_mode="direct",
+):
+    """Evaluate pooled Wasserstein distance (one score per method).
+
+    distance_mode options:
+    - "direct": compute Wasserstein directly from samples (recommended).
+    - "hist": compute Wasserstein between histogram mass functions.
+    """
+    if methods is None:
+        methods = list(gen_data.keys())
+
+    valid_distance_modes = {"direct", "hist"}
+    if distance_mode not in valid_distance_modes:
+        raise ValueError(f"distance_mode must be one of {valid_distance_modes}, got {distance_mode}")
+
+    true = true_data[var]
+    h, w = true.shape[-2], true.shape[-1]
+    n_total_locs = h * w
+    n_select = n_total_locs if n_locs is None else min(n_locs, n_total_locs)
+
+    rng = np.random.default_rng(seed)
+    selected_flat = rng.choice(n_total_locs, size=n_select, replace=False)
+    selected_rows, selected_cols = np.unravel_index(selected_flat, (h, w))
+
+    true_vals = true[:, selected_rows, selected_cols].reshape(-1)
+    rows = []
+
+    for method in methods:
+        gen = gen_data[method][var]
+        used_samples = min(n_samples, gen.shape[-1])
+        gen_vals = gen[:, selected_rows, selected_cols, :used_samples].reshape(-1)
+
+        if distance_mode == "direct":
+            pooled_score = wasserstein_distance(true_vals, gen_vals)
+        else:
+            data_min = min(true_vals.min(), gen_vals.min())
+            data_max = max(true_vals.max(), gen_vals.max())
+            if data_max <= data_min:
+                pooled_score = wasserstein_distance(true_vals, gen_vals)
+            else:
+                bin_edges = np.linspace(data_min, data_max, bins + 1)
+                bin_centers = 0.5 * (bin_edges[:-1] + bin_edges[1:])
+                bin_widths = np.diff(bin_edges)
+                true_density, _ = np.histogram(true_vals, bins=bin_edges, density=True)
+                gen_density, _ = np.histogram(gen_vals, bins=bin_edges, density=True)
+                true_mass = true_density * bin_widths
+                gen_mass = gen_density * bin_widths
+                pooled_score = wasserstein_distance(
+                    bin_centers, bin_centers,
+                    u_weights=true_mass, v_weights=gen_mass,
+                )
+
+        rows.append({f"Wasserstein-{distance_mode}-pooled_bins-{bins}_samples-{n_samples}_locs-{n_select}": pooled_score})
+
+    df = pd.DataFrame(rows, index=methods)
+    return df
+
+
+def eval_wasserstein_hist_perloc(
+    true_data,
+    gen_data,
+    var="tas",
+    methods=None,
+    bins=60,
+    n_samples=3,
+    distance_mode="direct",
+    n_jobs=20,
+    max_locs=None,
+):
+    """Per-gridpoint Wasserstein distance.
+
+    Returns dict {method: (H, W) array}. If max_locs is set, only those
+    locations are evaluated and the rest are NaN.
+    """
+
+    if methods is None:
+        methods = list(gen_data.keys())
+
+    true = true_data[var]  # (T, H, W)
+    h, w = true.shape[-2:]
+
+    # ---- choose locations ----
+    if max_locs is not None:
+        rng = np.random.default_rng(seed=42)
+        flat_idx = rng.choice(h * w, size=max_locs, replace=False)
+        rows, cols = np.unravel_index(flat_idx, (h, w))
+    else:
+        rows, cols = np.unravel_index(np.arange(h * w), (h, w))
+
+    locs = list(zip(rows, cols))
+
+    results = {}
+
+    for method in methods:
+        gen = gen_data[method][var]  # (T, H, W, S)
+        used_samples = min(n_samples, gen.shape[-1])
+
+        scores = Parallel(n_jobs=n_jobs)(
+            delayed(_wasserstein_single_loc)(
+                true[:, i, j].reshape(-1),
+                gen[:, i, j, :used_samples].reshape(-1),
+                bins,
+                distance_mode,
+            )
+            for i, j in locs
+        )
+
+        out = np.full((h, w), np.nan)
+        for (i, j), score in zip(locs, scores):
+            out[i, j] = score
+
+        results[method] = out
 
     return results
 
@@ -673,15 +825,68 @@ def acf_lag1(x):
     return np.sum((x[:-1] - mean_x) * (x[1:] - mean_x)) / (len(x) * var_x)
 
 
-def eval_acf(true_data, gen_data, var="tas", methods=None, pool_method=None, kernel_size=1):
+def _high_pass_filter_time(data, window_size=None):
+    """Apply high-pass filtering along time axis for 3D arrays (T, H, W)."""
+    if window_size is None:
+        return data
+    moving_avg = uniform_filter1d(data, size=window_size, axis=0, mode="nearest")
+    return data - moving_avg
+
+
+def _acf_map(data, max_lag=20):
+    """Compute ACF maps for all lags up to max_lag for data shape (T, H, W)."""
+    n_time, h, w = data.shape
+    means = np.mean(data, axis=0)
+    demeaned = data - means
+    var = np.var(data, axis=0)
+
+    acf = np.zeros((h, w, max_lag + 1), dtype=np.float64)
+    valid = var > 0
+
+    for lag in range(max_lag + 1):
+        if lag == 0:
+            acf[:, :, lag][valid] = 1.0
+            continue
+
+        cov = np.sum(demeaned[: n_time - lag] * demeaned[lag:], axis=0) / n_time
+        with np.errstate(divide="ignore", invalid="ignore"):
+            lag_acf = np.where(valid, cov / var, 0.0)
+        acf[:, :, lag] = lag_acf
+
+    return acf
+
+
+def eval_acf(
+    true_data,
+    gen_data,
+    var="tas",
+    methods=None,
+    pool_method=None,
+    kernel_size=1,
+    max_lag=20,
+    filter_window=None,
+    n_samples=1,
+    return_curves=False,
+):
     acf_errors = []
     acf_diffs = []
+    per_lag_abs_errors = {lag: [] for lag in range(1, max_lag + 1)}
+    per_lag_diffs = {lag: [] for lag in range(1, max_lag + 1)}
     if methods is None:
         methods = gen_data.keys()
+
+    filter_tag = "none" if filter_window is None else f"hp{filter_window}"
+    acf_curves = {
+        "lags": np.arange(max_lag + 1),
+        "true": None,
+        "generated": {},
+    }
     
     for method in methods:
         true = torch.tensor(true_data[var].copy()).unsqueeze(1)
-        gen = torch.tensor(gen_data[method][var][..., 0].copy()).unsqueeze(1)
+        gen_full = gen_data[method][var].copy()
+        used_samples = min(n_samples, gen_full.shape[-1])
+        gen = torch.tensor(gen_full[..., :used_samples].copy()).permute(0, 3, 1, 2)
         
         if pool_method == "average":
             pool = torch.nn.AvgPool2d(kernel_size)
@@ -692,20 +897,52 @@ def eval_acf(true_data, gen_data, var="tas", methods=None, pool_method=None, ker
             true = pool(true)
             gen = pool(gen)
         
-        true_np = true.squeeze().numpy()
-        gen_np = gen.squeeze().numpy()
+        true_np = true.squeeze(1).numpy()
+        gen_np = gen.permute(0, 2, 3, 1).numpy()
+        true_np = _high_pass_filter_time(true_np, filter_window)
+        true_acf = _acf_map(true_np, max_lag=max_lag)
         
-        acf_lag1_true = np.apply_along_axis(acf_lag1, 0, true_np)
-        acf_lag1_gen = np.apply_along_axis(acf_lag1, 0, gen_np)
+        gen_acfs = np.stack(
+            [_acf_map(_high_pass_filter_time(gen_np[..., s], filter_window), max_lag=max_lag)
+             for s in range(used_samples)],
+            axis=-1,
+        )
         
-        abs_error = np.mean(np.abs(acf_lag1_true - acf_lag1_gen))  # Absolute error averaged over all locations
-        acf_diff = np.mean(acf_lag1_gen - acf_lag1_true) # Mean difference in ACF lag 1
-        acf_diffs.append(acf_diff)
-        acf_errors.append(abs_error)
+        gen_acf_mean = np.mean(gen_acfs, axis=-1) # mean over samples
+        true_acf_curve = np.mean(true_acf, axis=(0, 1))
+        gen_acf_curve = np.mean(gen_acf_mean, axis=(0, 1))
+        
+        # average over locations?
+
+        if acf_curves["true"] is None:
+            acf_curves["true"] = true_acf_curve
+        acf_curves["generated"][method] = gen_acf_curve
+
+        abs_error_per_lag = np.mean(np.abs(true_acf - gen_acf_mean), axis=(0, 1))
+        diff_per_lag = np.mean(gen_acf_mean - true_acf, axis=(0, 1))
+        
+        acf_diffs.append(diff_per_lag[1])
+        acf_errors.append(abs_error_per_lag[1])
+
+        for lag in range(1, max_lag + 1):
+            per_lag_abs_errors[lag].append(abs_error_per_lag[lag])
+            per_lag_diffs[lag].append(diff_per_lag[lag])
     
-    df = pd.DataFrame({f'ACF_lag1_abs_error_pool-{pool_method}_kernel-{kernel_size}': acf_errors,
-                       f'ACF_lag1_diff_pool-{pool_method}_kernel-{kernel_size}': acf_diffs
-                       }, index=methods)
+    df_dict = {
+        f'ACF_lag1_abs_error_pool-{pool_method}_kernel-{kernel_size}': acf_errors,
+        f'ACF_lag1_diff_pool-{pool_method}_kernel-{kernel_size}': acf_diffs,
+    }
+    for lag in range(1, max_lag + 1):
+        df_dict[
+            f'ACF_lag{lag}_abs_error_filter-{filter_tag}_pool-{pool_method}_kernel-{kernel_size}'
+        ] = per_lag_abs_errors[lag]
+        df_dict[
+            f'ACF_lag{lag}_diff_filter-{filter_tag}_pool-{pool_method}_kernel-{kernel_size}'
+        ] = per_lag_diffs[lag]
+
+    df = pd.DataFrame(df_dict, index=methods)
+    if return_curves:
+        return df, acf_curves
     return df
 
 def eval_acf_spatial(true_data, gen_data, var="tas", methods=None, pool_method=None, kernel_size=1):

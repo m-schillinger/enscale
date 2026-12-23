@@ -64,11 +64,11 @@ def correct_units(data, data_type = "tas"):
         return data
 
 def load_data(gcm, rcm, variables, mode = "test_interpolation", run_ids = ["maybritt_3step_dense_v1"], 
-              load_gan=False, load_benchmarks=True, load_diffusion=False, filter_outliers=False):
+              load_gan=False, load_benchmarks=True, load_diffusion=False, filter_outliers=False, subfolder = ""):
     if mode == "test_interpolation":
-        dir_test_int = "/r/scratch/groups/nm/downscaling/cordex-ALPS-allyear/test/" + "interpolation"
+        dir_test_int = "/r/scratch/groups/nm/downscaling/cordex-ALPS-allyear/" + subfolder + "test/" + "interpolation"
     elif mode == "test_extrapolation":
-        dir_test_int = "/r/scratch/groups/nm/downscaling/cordex-ALPS-allyear/test/" + "extrapolation"
+        dir_test_int = "/r/scratch/groups/nm/downscaling/cordex-ALPS-allyear/" + subfolder + "test/" + "extrapolation"
     true_data = {}
     for var in variables:
         if mode == "test_interpolation":
@@ -80,10 +80,10 @@ def load_data(gcm, rcm, variables, mode = "test_interpolation", run_ids = ["mayb
     gen_data = {}
 
     name_res = "inter" if mode == "test_interpolation" else "extra"
-    run_index = get_run_index(rcm, gcm)
+    run_index = get_run_index(rcm, gcm, root="/r/scratch/groups/nm/downscaling/cordex-ALPS-allyear/" + subfolder)
     for run_id in run_ids:
         gen_data[run_id] = {}
-        dir_m = f"/r/scratch/groups/nm/downscaling/samples_multivariate/" + run_id
+        dir_m = f"/r/scratch/groups/nm/downscaling/samples_multivariate/" + subfolder + run_id
         # idx0_inter
         if run_id.endswith("dense-conv_v3"):
             try:
@@ -102,10 +102,13 @@ def load_data(gcm, rcm, variables, mode = "test_interpolation", run_ids = ["mayb
             else:
                 data_var = data[:, var_order.index(var), :, :]
             if run_id.endswith("temporal") or run_id.endswith("temporal_v1") or run_id.endswith("temporal_v2") or run_id.endswith("temporal_v3") or run_id.endswith("temporal_v4"):
-                data_var =  torch.cat([data_var[:1], data_var], dim = 0) # simple hack for now
+                print("in loading data", run_id, data_var.shape)
+                
+                if run_id != "maybritt_zeros-constant_dec-1e-3_onehot-no-gcm_temporal": # in newest version, have correct shape already 
+                    data_var =  torch.cat([data_var[:1], data_var], dim = 0) # simple hack for now
+                print(data_var.shape)
             gen_data[run_id][var] = data_var.view(-1, 128, 128, 9).numpy()
             
-
     name_bench = "int" if mode == "test_interpolation" else "ext"
     if load_benchmarks:
         gen_data["analogues"] = {}
@@ -213,31 +216,29 @@ def load_data(gcm, rcm, variables, mode = "test_interpolation", run_ids = ["mayb
             data = np.moveaxis(data, 0, -1)
             gen_data["corrdiff_fixed-seeds"][var] = data
         
-        """
-        gen_data["corrdiff_mini"] = {}
-        selected_gcm = gcm
-        selected_rcm = rcm
-        #pred_id = "005"
-        pred_id = "011"
-        pred_dir_diff = "/r/scratch/users/mschillinger/projects/cordex_downscaling/benchmarks/corrdiff"
-        if mode == "test_interpolation":
-            pred_file_name = f"corrdiff_pred_id-{pred_id}_sample-10_{selected_gcm}_{selected_rcm}_2030-2039.nc"
-        elif mode == "test_extrapolation":
-            pred_file_name = f"corrdiff_pred_id-{pred_id}_sample-10_{selected_gcm}_{selected_rcm}_2090-2099.nc"
+        # gen_data["corrdiff_mini"] = {}
+        # selected_gcm = gcm
+        # selected_rcm = rcm
+        # #pred_id = "005"
+        # pred_id = "011"
+        # pred_dir_diff = "/r/scratch/users/mschillinger/projects/cordex_downscaling/benchmarks/corrdiff"
+        # if mode == "test_interpolation":
+        #     pred_file_name = f"corrdiff_pred_id-{pred_id}_sample-10_{selected_gcm}_{selected_rcm}_2030-2039.nc"
+        # elif mode == "test_extrapolation":
+        #     pred_file_name = f"corrdiff_pred_id-{pred_id}_sample-10_{selected_gcm}_{selected_rcm}_2090-2099.nc"
 
-        pred_file = os.path.join(pred_dir_diff, pred_file_name)
+        # pred_file = os.path.join(pred_dir_diff, pred_file_name)
 
-        dataset = xr.open_dataset(pred_file, group='prediction')
-        for var in ["tas", "pr", "sfcWind", "rsds"]:
-            data = np.array(dataset[var].values)
-            data = np.moveaxis(data, 0, -1)
-            gen_data["corrdiff_mini"][var] = data
-        """
+        # dataset = xr.open_dataset(pred_file, group='prediction')
+        # for var in ["tas", "pr", "sfcWind", "rsds"]:
+        #     data = np.array(dataset[var].values)
+        #     data = np.moveaxis(data, 0, -1)
+        #     gen_data["corrdiff_mini"][var] = data
         
     return true_data, gen_data
 
 def load_data_counterfact(gcm, rcm, variables, mode = "interpolation", run_id = "maybritt_3step_dense-conv_v2", rcm_counterfact = None):
-    dir_test_int = "/r/scratch/users/mschillinger/data/downscaling/cordex/cordex-ALPS-allyear/test/" + mode
+    dir_test_int = "/r/scratch/groups/nm/downscaling/cordex-ALPS-allyear/test/" + mode
     true_data = {}
     for var in variables:
         if mode == "interpolation":

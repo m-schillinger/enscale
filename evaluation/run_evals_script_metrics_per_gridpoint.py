@@ -233,7 +233,7 @@ if __name__ == "__main__":
                 for method in methods:
                     np.save(f"{out_path}/crps_results/{gcm}_{rcm}_{var}_{method}_crps.npy", crps_results[method])
                     
-                mcb_locs, means_locs, var_locs = eval_rh_perloc(true_data, gen_data, var = var, methods = methods, num_locs=128*128)#128*128)
+                mcb_locs, means_locs, var_locs, _, _, _, _ = eval_rh_perloc(true_data, gen_data, var = var, methods = methods, num_locs=128*128)#128*128)
                 for method in methods:                            
                     np.save(f"{out_path}/rh_results/{gcm}_{rcm}_{var}_{method}_mcb.npy", mcb_locs[method])
                     np.save(f"{out_path}/rh_results/{gcm}_{rcm}_{var}_{method}_means.npy", means_locs[method])
