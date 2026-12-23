@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT))
 from config_v2 import ConfigV2
 from load_config_v2 import load_config_v2
 
-CONFIG_DIRS = ["config_examples", "configs_enscale_published", "configs_enscale-t_published", "tests/configs"]
+CONFIG_DIRS = ["config_examples", "configs_enscale_published", "configs_enscale-t_published", "configs_test", "tests/configs"]
 CONFIG_FILES = sorted(p for d in CONFIG_DIRS for p in (ROOT / d).rglob("*.yaml"))
 
 

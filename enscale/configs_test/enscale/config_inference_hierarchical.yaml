@@ -1,0 +1,101 @@
+# Testing copy of configs_enscale_published/config_inference_hierarchical.yaml: loads the test_one-run checkpoints (epoch 1).
+# For personal end-to-end checks only (not for users).
+inherits_from: "config_train_coarse.yaml"
+
+# Example hierarchical inference config for eval_hierarchical_v2.py.
+# This file demonstrates the staged schema and split/submode data selection.
+
+inference:
+  hierarchical: true
+  output_subdir: "test_one-run"
+  sample_size: 9
+
+  # Data selection for inference loader.
+  split: test
+  submode: interpolation_2030s
+  batch_size: 512
+
+  data_modes:
+    test:
+      default:
+        folder_lr: "test/interpolation"
+        folder_hr: "test_norm_unif/interpolation"
+        file_suffix: "_2030-2039"
+      submodes:
+        interpolation_2030s:
+          folder_lr: "test/interpolation"
+          folder_hr: "test_norm_unif/interpolation"  # HR is pre-normalised (use_pre_normalized_hr: true)
+          file_suffix: "_2030-2039"
+        extrapolation_2090s:
+          folder_lr: "test/extrapolation"
+          folder_hr: "test_norm_unif/extrapolation"
+          file_suffix: "_2090-2099"
+    inference:
+      # Predictors only: the folder holds just the LR (GCM) files, no HR targets are read.
+      # Select with inference.split: inference (or --split inference on the command line).
+      default:
+        folder: "inference/interpolation_2030s"
+        file_suffix: "_2030-2039"
+      submodes:
+        interpolation_2030s:
+          folder: "inference/interpolation_2030s"
+          file_suffix: "_2030-2039"
+
+  # Ordered stage chain (coarse + super-resolution cascade).
+  # config_path is resolved relative to this YAML file.
+  # checkpoint_source: train_output loads model_<epoch>.pt from the save dir that each stage's
+  # config_path trains into (save_name test_one-run).
+  stages:
+    - name: coarse_16
+      stage: coarse
+      config_path: "config_train_coarse.yaml"
+      checkpoint_source: train_output
+      epoch: 1
+      vars_as_channels: false
+      use_one_hot: false  # keep false: the coarse model already gets the one-hot encoding as part of its input x
+      one_hot_option: concat
+      noise_dim: 640
+
+    - name: super_16_to_8
+      stage: super
+      subfolder: "lr16_hr8"
+      config_path: "config_train_super_step1.yaml"
+      checkpoint_source: train_output
+      epoch: 1
+      vars_as_channels: false
+      use_one_hot: true
+      one_hot_option: argument
+      noise_dim: 320
+
+    - name: super_8_to_4
+      stage: super
+      subfolder: "lr8_hr4"
+      config_path: "config_train_super_step2.yaml"
+      checkpoint_source: train_output
+      epoch: 1
+      vars_as_channels: false
+      use_one_hot: true
+      one_hot_option: argument
+      noise_dim: 80
+
+    - name: super_4_to_2
+      stage: super
+      subfolder: "lr4_hr2"
+      config_path: "config_train_super_step3.yaml"
+      checkpoint_source: train_output
+      epoch: 1
+      vars_as_channels: false
+      use_one_hot: true
+      one_hot_option: argument
+      noise_dim: 20
+
+    - name: super_2_to_1
+      stage: super
+      subfolder: "lr2_hr1"
+      config_path: "config_train_super_step4.yaml"
+      checkpoint_source: train_output
+      epoch: 1
+      vars_as_channels: false
+      use_one_hot: true
+      one_hot_option: argument
+      noise_dim: 5

@@ -59,7 +59,7 @@ data:
       pr: false
       sfcWind: false
     stats:
-      root: "/r/scratch/groups/nm/downscaling/cordex-ALPS-allyear/norm_stats"
+      root: "/r/scratch/groups/nm/downscaling/cordex-ALPS-allyear/norm_stats_as_euler"
       pattern:
         primitive: null
         normalise_pw: "{mode}_norm_stats_pixelwise_{var}_train_ALL{suffix}.pt"
