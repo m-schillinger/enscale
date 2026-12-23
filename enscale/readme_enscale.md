@@ -1,4 +1,9 @@
-# If you want to use the pre-trained EnScale model
+Sections in this readme:
+- Using the pre-trained EnScale model
+- Dataloading options
+- Training your own EnScale model
+
+# Using the pre-trained EnScale model
 
 **Note:** You can run both EnScale and EnScale-t. They have separate checkpoints. Inference for EnScale-t relies on EnScale as well (for the sampling at the first time step). 
 
@@ -20,7 +25,11 @@ Put your predictors in a folder; for more details on dataloading, see below.
 ## Checkpoints and helpers
 
 - Find checkpoints on [Huggingface](https://huggingface.co/maybrittsch/enscale). There are five checkpoints for the five stages of the EnScale framework.
-- In addition also on [Huggingface](https://huggingface.co/maybrittsch/enscale): Statistics for standardization. Download these and then adjust the path in the config file.
+- In addition also on [Huggingface](https://huggingface.co/maybrittsch/enscale): Statistics for standardization. Download these into one folder and set `data.preprocessing.stats.root` to that folder in the `config_train_*.yaml` files. Inference reads the stats from two places:
+    - inputs are normalised with the stats of the inference config, which it inherits from `config_train_coarse.yaml` (via `inherits_from`);
+    - outputs are transformed back with the stats of the last stage's config (`config_train_super_step4.yaml`), and only when that stage outputs the full high resolution.
+
+  The filenames inside the folder follow `data.preprocessing.stats.pattern`; keep the defaults if you use the downloaded files as they are.
 
 ## Relevant files
 
@@ -46,18 +55,6 @@ python eval_hierarchical.py --config configs_enscale_published/config_inference_
 python eval_hierarchical.py --config configs_enscale-t_published/config_inference_hierarchical.yaml  # EnScale-t
 ```
 Optional overrides: `--split test|inference`, `--submode NAME` (or `--submodes A B` for several in one run), `--device cuda|cpu`.
-
-**Training** (one call per stage; for EnScale-t use the configs in `configs_enscale-t_published/`)
-```bash
-# coarse stage (also the temporal coarse stage, via model.temporal: true)
-python train_only-coarse.py --config configs_enscale_published/config_train_coarse.yaml
-# super-resolution steps 1–4
-python train_only-super_multivariate.py --config configs_enscale_published/config_train_super_step1.yaml
-# temporal super-resolution steps (EnScale-t)
-python train_only-super_multivariate_temporal-v2.py --config configs_enscale-t_published/config_train_super_step1.yaml
-```
-
-**Normalisation statistics**: see `python compute_norm_stats_general.py --help` and `python compute_uniform_prenorm_data.py --help`.
 
 ## Checkpoints
 
@@ -276,6 +273,27 @@ If `{var_suffix}` is present in a pattern, it is substituted directly. Otherwise
 # Training your own EnScale model
 
 **Note:** You can train both EnScale and EnScale-t. They need to be trained separately with their own config files. Inference for EnScale-t relies on a trained EnScale model as well (for the sampling at the first time step). 
+
+
+## Running the scripts
+
+All scripts are run from the `enscale/` folder and take a single config file.
+
+**Inference with the pre-trained models**
+See above.
+
+**Training** (one call per stage; for EnScale-t use the configs in `configs_enscale-t_published/`)
+```bash
+# coarse stage (also the temporal coarse stage, via model.temporal: true)
+python train_only-coarse.py --config configs_enscale_published/config_train_coarse.yaml
+# super-resolution steps 1–4
+python train_only-super_multivariate.py --config configs_enscale_published/config_train_super_step1.yaml
+# temporal super-resolution steps (EnScale-t)
+python train_only-super_multivariate_temporal-v2.py --config configs_enscale-t_published/config_train_super_step1.yaml
+```
+
+**Normalisation statistics**: see `python compute_norm_stats_general.py --help` and `python compute_uniform_prenorm_data.py --help`.
+
 
 ## Example configs
 

@@ -87,7 +87,6 @@ if __name__ == '__main__':
             kernel_size_hr=getattr(args, "kernel_size_hr", 1),
             run_indices=getattr(args, "run_indices", None),
         ),
-        preprocessing=SimpleNamespace(sqrt_transform_out=getattr(args, "sqrt_transform_out", False)),
         local_layers=SimpleNamespace(
             num_neighbors_res=getattr(args, "num_neighbors_res", ""),
             num_neighbors_ups=getattr(args, "num_neighbors_ups", ""),

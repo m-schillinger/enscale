@@ -28,66 +28,31 @@ def write_config_to_file(cfg, save_path, filename="config.yaml"):
         )
         
 def _build_default_save_dir_path(cfg, stage, variables_str, subfolder, method=None):
+    """Output folder (relative to the root) used when general.save_dir_pattern is not set."""
     method = cfg.model.method if method is None else method
+    m = cfg.model
+    tail = f"norm-out-{cfg.data.preprocessing.norm_method_output}{cfg.general.save_name}/"
 
     if stage == "super":
         return (
             f"{method}/super/{subfolder}/var-{variables_str}/"
-            f"hidden{cfg.model.hidden_dim}_num-l-{cfg.model.num_layer}_"
-            f"layer-shr-{cfg.model.layer_shrinkage}_avc-c-{cfg.loss.avg_constraint}_"
-            f"norm-out-{cfg.data.preprocessing.norm_method_output}{cfg.general.save_name}/"
+            f"hidden{m.hidden_dim}_num-l-{m.num_layer}_layer-shr-{m.layer_shrinkage}_"
+            f"avc-c-{cfg.loss.avg_constraint}_{tail}"
         )
-
     if stage == "super_temporal":
-        return (
-            f"super_temporal/{subfolder}/var-{variables_str}/"
-            f"loc-specific-layers_norm-out-{cfg.data.preprocessing.norm_method_output}{cfg.general.save_name}/"
-        )
+        return f"super_temporal/{subfolder}/var-{variables_str}/loc-specific-layers_{tail}"
 
+    arch = f"hd-{m.hidden_dim}_num-lay-{m.num_layer}_{tail}"
     if stage == "coarse_temporal":
-        return (
-            f"coarse_temporal/var-{variables_str}/"
-            f"hd-{cfg.model.hidden_dim}_num-lay-{cfg.model.num_layer}_"
-            f"norm-out-{cfg.data.preprocessing.norm_method_output}{cfg.general.save_name}/"
-        )
+        return f"coarse_temporal/var-{variables_str}/{arch}"
+    if stage == "coarse":
+        # EnScale ("eng") sits directly in coarse/; other methods get their own subfolder.
+        folder = "coarse" if method == "eng" else f"coarse/{method}"
+        if cfg.data.kernel_size_lr != 16:
+            folder += f"/kernel-{cfg.data.kernel_size_lr}"
+        return f"{folder}/var-{variables_str}/{arch}"
 
-    if stage != "coarse":
-        raise ValueError(f"Unknown save_dir stage: {stage}")
-
-    if method == "eng":
-        if cfg.data.kernel_size_lr == 16:
-            return (
-                f"coarse/var-{variables_str}/"
-                f"hd-{cfg.model.hidden_dim}_num-lay-{cfg.model.num_layer}_"
-                f"norm-out-{cfg.data.preprocessing.norm_method_output}{cfg.general.save_name}/"
-            )
-        return (
-            f"coarse/kernel-{cfg.data.kernel_size_lr}/var-{variables_str}/"
-            f"hd-{cfg.model.hidden_dim}_num-lay-{cfg.model.num_layer}_"
-            f"sqrt-{cfg.preprocessing.sqrt_transform_out}_out-act-{cfg.model.out_act}{cfg.general.save_name}/"
-        )
-
-    if method in {"nn_det", "residual", "residual_from_mean"}:
-        return (
-            f"coarse/{method}/var-{variables_str}/"
-            f"hd-{cfg.model.hidden_dim}_num-lay-{cfg.model.num_layer}_"
-            f"sqrt-{cfg.preprocessing.sqrt_transform_out}_out-act-{cfg.model.out_act}_"
-            f"lay-shr{cfg.model.layer_shrinkage}{cfg.general.save_name}/"
-        )
-
-    if method == "linear":
-        run_indices = cfg.data.run_indices if cfg.data.run_indices is not None else []
-        return (
-            f"coarse/var-{variables_str}/{method}/"
-            f"sqrt-{cfg.preprocessing.sqrt_transform_out}_"
-            f"models-{''.join(map(str, run_indices))}{cfg.general.save_name}/"
-        )
-
-    return (
-        f"coarse/{method}/var-{variables_str}/"
-        f"hd-{cfg.model.hidden_dim}_num-lay-{cfg.model.num_layer}_"
-        f"norm-out-{cfg.data.preprocessing.norm_method_output}{cfg.general.save_name}/"
-    )
+    raise ValueError(f"Unknown save_dir stage: {stage}")
 
 
 def resolve_save_root(general):

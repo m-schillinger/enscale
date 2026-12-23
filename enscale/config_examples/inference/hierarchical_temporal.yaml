@@ -28,7 +28,7 @@ inference:
       checkpoint_source: train_output
       epoch: 499
       vars_as_channels: false
-      use_one_hot: false
+      use_one_hot: false  # keep false: the coarse model already gets the one-hot encoding as part of its input x
       one_hot_option: concat
       noise_dim: 640
       # prev_timestep_option: concat

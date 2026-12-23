@@ -51,7 +51,7 @@ inference:
       checkpoint_path: "/r/scratch/users/mschillinger/projects/enscale/checkpoints/coarse/var-tas_pr_sfcWind_rsds/enscale_published/model_399.pt"
       epoch: 399
       vars_as_channels: false
-      use_one_hot: false
+      use_one_hot: false  # keep false: the coarse model already gets the one-hot encoding as part of its input x
       one_hot_option: concat
       noise_dim: 640
 
