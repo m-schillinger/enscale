@@ -1,6 +1,7 @@
 # EnScale
 
 This repository contains implementations for the paper [EnScale: Temporally-consistent multivariate generative downscaling via proper scoring rules](https://agupubs.onlinelibrary.wiley.com/doi/10.1029/2025MS005593) by M. Schillinger, M. Samarin, X. Shen, R. Knutti, N. Meinshausen. 
+
 **Note:** The EnScale implementation in this repo is a partly-human, partly-LLM generated version of the EnScale code, hopefully more flexible and easier to handle than the code which was released earlier on [zenodo](https://doi.org/10.5281/zenodo.21223734) together with the paper publication. I've tried my best to test and document the different options. But probably there are still mistakes. In case of questions, please contact me (Maybritt: maybritt.schillinger@tum.de) or create a GitHub issue.
 
 ## Folder enscale
