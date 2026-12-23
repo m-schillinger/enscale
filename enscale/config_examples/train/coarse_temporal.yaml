@@ -1,0 +1,21 @@
+inherits_from: "coarse.yaml"
+
+# PARTIAL template: training config for the TEMPORAL coarse stage.
+# Trains with: python train_only-coarse.py --config config_examples/train/coarse_temporal.yaml
+#
+# Only the keys that differ from the marginal coarse model are set here. Everything else
+# (general, data, model, loss, local_layers, training) is inherited from coarse.yaml in this
+# folder; open that file to see or change the full sections.
+#   - inherits_from paths are resolved relative to this file.
+#   - inheritance deep-merges mappings key by key, but lists are replaced as a whole.
+#
+# With model.temporal: true the data loader returns (previous, current) time pairs and the
+# previous-timestep output is fed as an extra input. Checkpoints go to the stage-specific
+# default dir <root>/coarse_temporal/... so they do not overwrite the marginal coarse model.
+# If you set general.save_dir_pattern, include {stage} to keep the two apart.
+
+general:
+  save_name: "_example_coarse_temporal"
+
+model:
+  temporal: true

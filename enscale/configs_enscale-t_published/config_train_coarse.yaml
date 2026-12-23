@@ -3,9 +3,7 @@ general:
   server: "ada"
   save_dir_root_local: "results"
   save_dir_root_server: "/cluster/work/math/climate-downscaling/cordex-data/cordex-ALPS-allyear/eng-results"
-  # Optional: override the default save-dir layout.
-  # save_dir_pattern: "coarse/var-{variables}/hd-{hidden_dim}_num-lay-{num_layer}_norm-out-{norm_method_output}{save_name}/"
-save_dir_pattern: coarse/var-{variables}/{save_name}/
+  save_dir_pattern: "{stage}/var-{variables}/{save_name}/"
 
 data:
   type: cordex_ensemble
@@ -49,7 +47,7 @@ data:
     norm_method_input: "normalise_scalar"
     norm_method_output: "uniform"
     fft: false
-    normal_transform: false
+    normal_transform: true
     logit_transform: false
     clip_quantile: null
     flip_latitude: true

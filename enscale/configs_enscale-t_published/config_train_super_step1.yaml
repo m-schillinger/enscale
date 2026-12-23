@@ -3,9 +3,7 @@ general:
   server: "ada"
   save_dir_root_local: "results"
   save_dir_root_server: "/cluster/work/math/climate-downscaling/cordex-data/cordex-ALPS-allyear/eng-results"
-  # Optional: override the default save-dir layout.
-  # save_dir_pattern: "{method}/super/{subfolder}/var-{variables}/hidden{hidden_dim}_num-l-{num_layer}_layer-shr-{layer_shrinkage}_avc-c-{avg_constraint}_norm-out-{norm_method_output}{save_name}/"
-save_dir_pattern: "{method}/super/{subfolder}/var-{variables}/{save_name}/"
+  save_dir_pattern: "{method}/{stage}/{subfolder}/var-{variables}/{save_name}/"
 
 data:
   type: cordex_ensemble
@@ -75,6 +73,7 @@ data:
 
 model:
   method: "eng"
+  temporal: true
   conv: false
   use_local_layers: true
   conv_concat: false

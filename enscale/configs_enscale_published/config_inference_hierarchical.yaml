@@ -16,14 +16,17 @@ inference:
   data_modes:
     test:
       default:
-        folder: "test/default"
-        file_suffix: ""
+        folder_lr: "test/interpolation"
+        folder_hr: "test_norm_unif/interpolation"
+        file_suffix: "_2030-2039"
       submodes:
         interpolation_2030s:
-          folder: "test/interpolation"
+          folder_lr: "test/interpolation"
+          folder_hr: "test_norm_unif/interpolation"  # HR is pre-normalised (use_pre_normalized_hr: true)
           file_suffix: "_2030-2039"
         extrapolation_2090s:
-          folder: "test/extrapolation"
+          folder_lr: "test/extrapolation"
+          folder_hr: "test_norm_unif/extrapolation"
           file_suffix: "_2090-2099"
     inference:
       default:
@@ -36,6 +39,8 @@ inference:
 
   # Ordered stage chain (coarse + super-resolution cascade).
   # config_path is resolved relative to this YAML file.
+  # With checkpoint_source: pretrained, checkpoint_path is used and `epoch` is ignored
+  # (it only selects model_<epoch>.pt when checkpoint_source: train_output).
   stages:
     - name: coarse_16
       stage: coarse

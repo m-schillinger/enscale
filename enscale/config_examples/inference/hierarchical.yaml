@@ -1,0 +1,95 @@
+inherits_from: "../train/coarse.yaml"
+
+# PARTIAL template: hierarchical (marginal) inference config.
+# Run with: python eval_hierarchical.py --config config_examples/inference/hierarchical.yaml
+#
+# Only the `inference` section is set here. The other sections (general, data, model, ...) are
+# inherited from ../train/coarse.yaml. The data section of the inherited config is what feeds
+# the FIRST stage, so it must be the coarse config (LR variables, kernel 16, cordex paths,
+# normalisation). See ../train/coarse.yaml for those sections.
+#   - inherits_from and stage config_path are resolved relative to this file.
+#   - inheritance deep-merges mappings key by key, but lists (e.g. `stages`) are replaced as a whole.
+#
+# Each stage loads its own train config (config_path) to rebuild the model architecture.
+# For the temporal (autoregressive) variant see hierarchical_temporal.yaml.
+
+inference:
+  hierarchical: true
+  output_subdir: "hierarchical_eval_example"
+  sample_size: 9
+
+  # Data selection for the inference loader (CLI --split/--submode/--submodes override these).
+  split: test                 # test (LR + HR ground truth) | inference (LR predictors only)
+  submodes: [interpolation_2030s, extrapolation_2090s]   # takes precedence over `submode`
+  batch_size: 512
+
+  # Folder/file-suffix per split and submode. Keys are the same as data.train / data.validation:
+  # folder, folder_lr, folder_hr, file_suffix, lr_pattern, hr_pattern, lr_files, hr_files.
+  # Use folder_lr/folder_hr when HR is stored pre-normalised in a separate folder
+  # (data.preprocessing.use_pre_normalized_hr: true).
+  data_modes:
+    test:
+      default:
+        folder_lr: "test/interpolation"
+        folder_hr: "test_norm_unif/interpolation"
+        file_suffix: "_2030-2039"
+      submodes:
+        interpolation_2030s:
+          folder_lr: "test/interpolation"
+          folder_hr: "test_norm_unif/interpolation"
+          file_suffix: "_2030-2039"
+        extrapolation_2090s:
+          folder_lr: "test/extrapolation"
+          folder_hr: "test_norm_unif/extrapolation"
+          file_suffix: "_2090-2099"
+    inference:
+      default:
+        folder: "inference/default"
+        file_suffix: ""
+      submodes:
+        new_region_a:
+          folder: "inference/new_region_a"
+          file_suffix: ""
+
+  # Ordered stage chain: coarse model, then super-resolution steps.
+  # This example shows the first two stages only. Append further super steps (8 -> 4, 4 -> 2,
+  # 2 -> 1) in the same way, each pointing to its own train config with matching
+  # kernel_size_lr / kernel_size_hr. The full 5-stage chain is in
+  # configs_enscale_published/config_inference_hierarchical.yaml.
+  #
+  # Checkpoint selection per stage:
+  #   checkpoint_source: train_output -> <save dir built from the stage config>/model_<epoch>.pt
+  #                                      (or set train_run_dir / checkpoint_file explicitly)
+  #   checkpoint_source: pretrained   -> checkpoint_path (epoch is ignored)
+  stages:
+    - name: coarse_16
+      stage: coarse
+      config_path: "../train/coarse.yaml"
+      checkpoint_source: train_output
+      epoch: 499
+      vars_as_channels: false
+      use_one_hot: false
+      one_hot_option: concat
+      noise_dim: 640
+
+    - name: super_16_to_8
+      stage: super
+      subfolder: "lr16_hr8"
+      config_path: "../train/super.yaml"
+      checkpoint_source: train_output
+      epoch: 199
+      vars_as_channels: false
+      use_one_hot: true
+      one_hot_option: argument
+      noise_dim: 320
+
+    # - name: super_8_to_4
+    #   stage: super
+    #   subfolder: "lr8_hr4"
+    #   config_path: "<train config with kernel_size_lr: 8, kernel_size_hr: 4>"
+    #   checkpoint_source: train_output
+    #   epoch: 199
+    #   vars_as_channels: false
+    #   use_one_hot: true
+    #   one_hot_option: argument
+    #   noise_dim: 80

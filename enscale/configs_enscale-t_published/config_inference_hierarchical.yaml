@@ -5,7 +5,7 @@ inherits_from: "config_train_coarse.yaml"
 
 inference:
   hierarchical: true
-  output_subdir: "enscale_published"
+  output_subdir: "enscale_published_t"
   sample_size: 9
 
   # Data selection for inference loader.
@@ -16,14 +16,17 @@ inference:
   data_modes:
     test:
       default:
-        folder: "test/default"
-        file_suffix: ""
+        folder_lr: "test/interpolation"
+        folder_hr: "test_norm_unif/interpolation"
+        file_suffix: "_2030-2039"
       submodes:
         interpolation_2030s:
-          folder: "test/interpolation"
+          folder_lr: "test/interpolation"
+          folder_hr: "test_norm_unif/interpolation"  # HR is pre-normalised (use_pre_normalized_hr: true)
           file_suffix: "_2030-2039"
         extrapolation_2090s:
-          folder: "test/extrapolation"
+          folder_lr: "test/extrapolation"
+          folder_hr: "test_norm_unif/extrapolation"
           file_suffix: "_2090-2099"
     inference:
       default:
@@ -36,6 +39,8 @@ inference:
 
   # Ordered stage chain (coarse + super-resolution cascade).
   # config_path is resolved relative to this YAML file.
+  # With checkpoint_source: pretrained, checkpoint_path is used and `epoch` is ignored
+  # (it only selects model_<epoch>.pt when checkpoint_source: train_output).
   stages:
     - name: coarse_16
       stage: coarse
@@ -96,17 +101,13 @@ inference:
       one_hot_option: argument
       noise_dim: 5
 
-
-  temporal: false
-  stages_temporal: []
-  Example:
   temporal: true
   stages_temporal:
     - name: coarse_16_temporal
       stage: coarse_temporal
       config_path: "config_train_coarse.yaml"  # model.temporal: true
       checkpoint_source: pretrained
-      checkpoint_path: "/r/scratch/users/mschillinger/projects/enscale/checkpoints/coarse_temporal/var-tas_pr_sfcWind_rsds/enscale_published/model_199.pt"
+      checkpoint_path: "/r/scratch/users/mschillinger/projects/enscale/checkpoints/coarse_temporal/var-tas_pr_sfcWind_rsds/enscale_published/model_499.pt"
       epoch: 499
       vars_as_channels: false
       use_one_hot: false
@@ -117,7 +118,7 @@ inference:
       subfolder: "lr16_hr8"
       config_path: "config_train_super_step1.yaml"
       checkpoint_source: pretrained
-      checkpoint_path: "/r/scratch/users/mschillinger/projects/enscale/checkpoints/super/lr16_hr8/var-tas_pr_sfcWind_rsds/enscale_published/model_199.pt"
+      checkpoint_path: "/r/scratch/users/mschillinger/projects/enscale/checkpoints/super_temporal/lr16_hr8/var-tas_pr_sfcWind_rsds/enscale_published/model_199.pt"
       epoch: 199
       vars_as_channels: false
       use_one_hot: true
@@ -128,7 +129,7 @@ inference:
       subfolder: "lr8_hr4"
       config_path: "config_train_super_step2.yaml"
       checkpoint_source: pretrained
-      checkpoint_path: "/r/scratch/users/mschillinger/projects/enscale/checkpoints/super/lr8_hr4/var-tas_pr_sfcWind_rsds/enscale_published/model_199.pt"
+      checkpoint_path: "/r/scratch/users/mschillinger/projects/enscale/checkpoints/super_temporal/lr8_hr4/var-tas_pr_sfcWind_rsds/enscale_published/model_199.pt"
       epoch: 199
       vars_as_channels: false
       use_one_hot: true
@@ -139,7 +140,7 @@ inference:
       subfolder: "lr4_hr2"
       config_path: "config_train_super_step3.yaml"
       checkpoint_source: pretrained
-      checkpoint_path: "/r/scratch/users/mschillinger/projects/enscale/checkpoints/super/lr4_hr2/var-tas_pr_sfcWind_rsds/enscale_published/model_199.pt"
+      checkpoint_path: "/r/scratch/users/mschillinger/projects/enscale/checkpoints/super_temporal/lr4_hr2/var-tas_pr_sfcWind_rsds/enscale_published/model_199.pt"
       epoch: 199
       vars_as_channels: false
       use_one_hot: true
@@ -150,7 +151,7 @@ inference:
       subfolder: "lr2_hr1"
       config_path: "config_train_super_step4.yaml"
       checkpoint_source: pretrained
-      checkpoint_path: "/r/scratch/users/mschillinger/projects/enscale/checkpoints/super/lr2_hr1/var-tas_pr_sfcWind_rsds/enscale_published/model_99.pt"
+      checkpoint_path: "/r/scratch/users/mschillinger/projects/enscale/checkpoints/super_temporal/lr2_hr1/var-tas_pr_sfcWind_rsds/enscale_published/model_99.pt"
       epoch: 99
       vars_as_channels: false
       use_one_hot: true

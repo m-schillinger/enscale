@@ -1,5 +1,23 @@
+# Data loading template: data.type = cordex_ensemble
+# Files follow CORDEX naming; model runs are selected via data.runs, optional one-hot
+# ensemble encoding via data.ensemble_encoding.
+#
+# PARTIAL template: only `general` (save name) and `data` are set here.
+# Not set, and therefore falling back to the dataclass defaults in config_v2.py:
+#   - model, loss, local_layers, training sections
+#   - most of data.preprocessing (fft, normal_transform/logit_transform, clip_quantile,
+#     flip_latitude, sqrt_transform_in/out, stats.root/pattern, post_transform)
+#   - general.server / save_dir_root_local / save_dir_root_server / seed ...
+# Full versions of these sections: ../train/coarse.yaml (coarse model) or ../train/super.yaml
+# (super-resolution model). Copy the sections you need, or replace the `data` section of one
+# of those files with the one below.
+# Note: stats.root/pattern are required whenever norm_method_* is not "none" and the data are
+# not pre-normalised (see ../train/coarse.yaml for an example).
+# For inference, add an `inference` section as in ../inference/hierarchical.yaml.
+# Reader documentation: readme_enscale.md, section "Dataloading options".
+
 general:
-  save_name: "_v2_train_template_cordex"
+  save_name: "_template_cordex"
   # Optional: override the default save-dir layout.
   # save_dir_pattern: "{method}/super/{subfolder}/var-{variables}/hidden{hidden_dim}_num-l-{num_layer}_layer-shr-{layer_shrinkage}_avc-c-{avg_constraint}_norm-out-{norm_method_output}{save_name}/"
 

@@ -1,0 +1,57 @@
+# Data loading template: data.type = single_pair
+# One fixed LR file and one fixed HR file (or one file per variable).
+# No ensemble-run selection or ensemble encoding.
+#
+# PARTIAL template: only `general` (save name) and `data` are set here.
+# Not set, and therefore falling back to the dataclass defaults in config_v2.py:
+#   - model, loss, local_layers, training sections
+#   - most of data.preprocessing (fft, normal_transform/logit_transform, clip_quantile,
+#     flip_latitude, sqrt_transform_in/out, stats.root/pattern, post_transform)
+#   - general.server / save_dir_root_local / save_dir_root_server / seed ...
+# Full versions of these sections: ../train/coarse.yaml (coarse model) or ../train/super.yaml
+# (super-resolution model). Copy the sections you need, or replace the `data` section of one
+# of those files with the one below.
+# Note: stats.root/pattern are required whenever norm_method_* is not "none" and the data are
+# not pre-normalised (see ../train/coarse.yaml for an example).
+# For inference, add an `inference` section as in ../inference/hierarchical.yaml.
+# Reader documentation: readme_enscale.md, section "Dataloading options".
+
+general:
+  save_name: "_template_single_pair"
+  # Optional: override the default save-dir layout.
+  # save_dir_pattern: "{method}/var-{variables}/hidden{hidden_dim}_num-l-{num_layer}_norm-in-{norm_method_input}_norm-out-{norm_method_output}{save_name}/"
+
+data:
+  type: single_pair
+  variables: ["tas", "pr"]
+  variables_lr: ["tas", "pr"]
+  kernel_size_lr: 1
+  kernel_size_hr: 1
+
+  # Option A: one LR/HR file used for all variables.
+  single_pair:
+    lr_file: "/path/to/lr_inputs.nc"
+    hr_file: "/path/to/hr_targets.nc"
+
+    # Option B: per-variable files (override the defaults above).
+    # lr_files:
+    #   tas: "/path/to/tas_lr.nc"
+    #   pr: "/path/to/pr_lr.nc"
+    # hr_files:
+    #   tas: "/path/to/tas_hr.nc"
+    #   pr: "/path/to/pr_hr.nc"
+
+  train:
+    folder: ""
+    file_suffix: ""
+
+  validation:
+    folder: ""
+    file_suffix: ""
+
+  preprocessing:
+    # Use "none" if files are already normalized in model-ready space.
+    norm_method_input: "none"
+    norm_method_output: "none"
+    use_pre_normalized_lr: true
+    use_pre_normalized_hr: true

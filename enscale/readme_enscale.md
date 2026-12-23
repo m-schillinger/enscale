@@ -8,7 +8,7 @@
     - rsds: W/m^2
     - sfcWind: m/s
     - psl: Pa
-- grid: regular 2.5 degree lonlat grid (see Zenodo) *to do: upload grid to zenodo*
+- grid: regular 2.5 degree lonlat grid (see [Huggingface](https://huggingface.co/maybrittsch/enscale))
 - select region: Process with cdo -sellonlatbox,320,50,25,75 or select the equivalent region otherwise.
 
 Note: The pre-trained EnScale currently needs all five variables.
@@ -17,8 +17,8 @@ Put your predictors in a folder; for more details on dataloading, see below.
 
 ## Checkpoints and helpers
 
-- Find checkpoints on Zenodo. There are five checkpoints for the five stages of the EnScale framework.
-- In addition also on zenodo: Statistics for standardization. Download these and then adjust the path in the config file.
+- Find checkpoints on [Huggingface](https://huggingface.co/maybrittsch/enscale). There are five checkpoints for the five stages of the EnScale framework.
+- In addition also on [Huggingface](https://huggingface.co/maybrittsch/enscale): Statistics for standardization. Download these and then adjust the path in the config file.
 
 ## Relevant files
 
@@ -34,10 +34,13 @@ Adjust `config_inference_hierarchical.yaml` for your needs.
 - put folder name / path to predictors in the 
 - optional: you can have several submodes for testing / inference (e.g. different periods / different model groups etc.)
 
+! Needs a note on EnScale vs. EnScale-t.
+
+! How to add the checkpoint source in the config.
 
 ## Interpreting the output
 
-When running hierarchical inference (via `eval_hierarchical_v2.py`), predictions are saved as PyTorch tensors.
+When running hierarchical inference (via `eval_hierarchical.py`), predictions are saved as PyTorch tensors.
 
 Output location:
 - root is selected from config via `general.server`:
@@ -46,6 +49,8 @@ Output location:
 - final output directory is:
     - `{root}/{inference.output_subdir}/{inference.split}/{inference.submode_or_default}/`
     - where `inference.submode_or_default` is the selected submode, or `default` if none is set.
+
+! make this more understandable; ada and Euler are not there for general users.
 
 Saved files:
 - `manifest.pt`: metadata dictionary with run info, selected split/submode, sample size, and resolved checkpoint paths per stage.
@@ -61,8 +66,7 @@ Prediction tensor format (`run_idx{K}.pt`):
 
 
 ## Potential caveats
-- The current ECDF transform only generates data within the range of the used training data. 
-- We plan to provide also checkpoints for another EnScale model with simpler standardization to overcome this limitation.
+The current ECDF transform only generates data within the support of the used training data. There will be no extreme values generated larger than the most extreme value in the eight RCM simulations used during training.
 
 # Dataloading options
 
@@ -147,7 +151,7 @@ Mode overrides (`data.train` / `data.validation`) can set:
 - `file_suffix`
 - `lr_pattern`, `hr_pattern`
 
-Template: `config_train_v2_example_cordex_ensemble.yaml`
+Template: `config_examples/dataloading/cordex_ensemble.yaml`
 
 ## 2) `single_pair`
 
@@ -163,7 +167,7 @@ Notes:
 - Per-variable entries in `lr_files`/`hr_files` override the defaults.
 - `data.train`/`data.validation` can also override with mode-local `lr_files`/`hr_files`.
 
-Template: `config_train_v2_example_single_pair.yaml`
+Template: `config_examples/dataloading/single_pair.yaml`
 
 ## 3) `pattern`
 
@@ -181,7 +185,7 @@ Pattern behavior:
 - If multiple files are matched, they are concatenated along `data.pattern.concat_dim`.
 - Set `data.pattern.allow_multi_file: false` to enforce single-match behavior.
 
-Template: `config_train_v2_example_pattern.yaml`
+Template: `config_examples/dataloading/pattern.yaml`
 
 ## Variable-specific filename suffixes
 
@@ -192,6 +196,16 @@ All reader types support suffix injection before file extension:
 If `{var_suffix}` is present in a pattern, it is substituted directly. Otherwise, the suffix is inserted before the extension automatically.
 
 # Training your own EnScale model
+
+## Example configs
+
+Templates live in `config_examples/` (paths inside them are relative to each file):
+- `train/coarse.yaml`, `train/super.yaml`: full training configs for the coarse stage and one super-resolution step (16 -> 8).
+- `train/coarse_temporal.yaml`, `train/super_temporal.yaml`: temporal variants; they inherit from the marginal configs via `inherits_from` and only set `model.temporal: true`.
+- `inference/hierarchical.yaml`: hierarchical inference (coarse + first super step); `inference/hierarchical_temporal.yaml` adds the temporal (autoregressive) chain.
+- `dataloading/{cordex_ensemble,pattern,single_pair}.yaml`: partial templates for the three dataloading options (only `data` is set).
+
+Partial templates state at the top which sections are missing and where to find them. The full 5-stage setups used in the paper are in `configs_enscale_published/` and `configs_enscale-t_published/`.
 
 ## Data folders
 
@@ -256,8 +270,6 @@ Supported options in `compute_uniform_prenorm_data.py`:
 - flipped ECDF matrix back to xarray orientation
 - precip zero handling via `--zero-mode constant|random_ties|random_image`
 
-**More will follow.**
-
 ### EnScale training
 
 In the paper, the EnScale framework consists of several steps. *Currently, you need a separate config file for each step.* 
@@ -267,3 +279,5 @@ In the paper, the EnScale framework consists of several steps. *Currently, you n
 
 ### Notes on config parameters
 
+! needs more details
+! also add why config parameters influence which model type

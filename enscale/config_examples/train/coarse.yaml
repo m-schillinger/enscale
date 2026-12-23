@@ -1,17 +1,24 @@
+# Full training config for the COARSE stage (marginal, non-temporal).
+# Trains with: python train_only-coarse.py --config config_examples/train/coarse.yaml
+#   - LR input: 5 variables at kernel 16 -> HR output: 4 variables at kernel 16 (coarse resolution)
+#   - all sections (general, data, model, loss, local_layers, training) are set explicitly.
+#   - default save dir (no save_dir_pattern): <root>/coarse/var-<vars>/hd-..._norm-out-...<save_name>/
+# Data loading here uses the cordex_ensemble reader; for other readers see ../dataloading/.
+
 general:
-  save_name: "_v2_train_example"
+  save_name: "_example_coarse"
   server: "ada"
   save_dir_root_local: "results"
   save_dir_root_server: "/cluster/work/math/climate-downscaling/cordex-data/cordex-ALPS-allyear/eng-results"
   # Optional: override the default save-dir layout.
-  # save_dir_pattern: "{method}/super/{subfolder}/var-{variables}/hidden{hidden_dim}_num-l-{num_layer}_layer-shr-{layer_shrinkage}_avc-c-{avg_constraint}_norm-out-{norm_method_output}{save_name}/"
+  # save_dir_pattern: "coarse/var-{variables}/hd-{hidden_dim}_num-lay-{num_layer}_norm-out-{norm_method_output}{save_name}/"
 
 data:
   type: cordex_ensemble
   variables: ["tas", "pr", "sfcWind", "rsds"]
-  variables_lr: ["pr"]
+  variables_lr: ["tas", "pr", "sfcWind", "rsds", "psl"]
   kernel_size_lr: 16
-  kernel_size_hr: 8
+  kernel_size_hr: 16
   random_state: 42
   data_dir: "/r/scratch/groups/nm/downscaling/cordex-ALPS-allyear"
 
@@ -74,20 +81,20 @@ data:
 
 model:
   method: "eng"
-  temporal: true
+  temporal: false
   conv: false
   use_local_layers: true
   conv_concat: false
   conv_dim: 16
-  hidden_dim: 12
-  layer_shrinkage: 16
-  noise_dim: 100
+  hidden_dim: 200
+  layer_shrinkage: 1
+  noise_dim: 10
   dropout: false
   noise_std: 1.0
   out_act: null
   num_layer: 6
-  preproc_layer: false
-  preproc_dim: 20
+  preproc_layer: true
+  preproc_dim: 50
   mlp: true
   bn: false
   one_hot_in_super: true
@@ -126,7 +133,7 @@ local_layers:
   not_split_residuals: true
 
 training:
-  batch_size: 512
+  batch_size: 1024
   num_epochs: 500
   lr: 1e-4
   weight_decay: 1e-3

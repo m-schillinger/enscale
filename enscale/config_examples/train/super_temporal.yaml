@@ -1,0 +1,21 @@
+inherits_from: "super.yaml"
+
+# PARTIAL template: training config for a TEMPORAL super-resolution stage (here 16 -> 8).
+# Trains with: python train_only-super_multivariate_temporal-v2.py --config config_examples/train/super_temporal.yaml
+#
+# Only the keys that differ from the marginal super model are set here. Everything else
+# (general, data, model, loss, local_layers, training) is inherited from super.yaml in this
+# folder; open that file to see or change the full sections.
+#   - inherits_from paths are resolved relative to this file.
+#   - inheritance deep-merges mappings key by key, but lists are replaced as a whole.
+#
+# The temporal training script forces model.temporal: true anyway; setting it here documents
+# the intent and makes train_only-super_multivariate.py refuse this config.
+# Checkpoints go to the stage-specific default dir <root>/super_temporal/<subfolder>/...
+# If you set general.save_dir_pattern, include {stage} to keep them apart from the marginal model.
+
+general:
+  save_name: "_example_super_temporal"
+
+model:
+  temporal: true

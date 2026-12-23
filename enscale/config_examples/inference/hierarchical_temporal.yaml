@@ -1,0 +1,46 @@
+inherits_from: "hierarchical.yaml"
+
+# PARTIAL template: hierarchical TEMPORAL (autoregressive) inference config.
+# Run with: python eval_hierarchical.py --config config_examples/inference/hierarchical_temporal.yaml
+#
+# Only the temporal additions are set here. Everything else is inherited:
+#   - inference.stages, data_modes, split/submodes, batch_size from hierarchical.yaml
+#   - general, data, model, ... from ../train/coarse.yaml (via hierarchical.yaml)
+#   - inherits_from and stage config_path are resolved relative to this file.
+#   - inheritance deep-merges mappings key by key, but lists are replaced as a whole:
+#     `stages_temporal` below fully defines the temporal chain, and `stages` (inherited
+#     unchanged) still defines the marginal chain.
+#
+# stages_temporal is a PREFIX list parallel to inference.stages:
+#   - length 1  -> only the coarse stage is temporal, later stages use the marginal models
+#   - full length -> every stage is temporal
+# prev_timestep_option (how the previous timestep is fed in) defaults to "concat" for the
+# first stage and "argument" for later stages; set it per stage to override.
+# The marginal `stages` are still needed: they generate the first timestep.
+
+inference:
+  output_subdir: "hierarchical_eval_temporal_example"
+  temporal: true
+  stages_temporal:
+    - name: coarse_16_temporal
+      stage: coarse_temporal
+      config_path: "../train/coarse_temporal.yaml"
+      checkpoint_source: train_output
+      epoch: 499
+      vars_as_channels: false
+      use_one_hot: false
+      one_hot_option: concat
+      noise_dim: 640
+      # prev_timestep_option: concat
+
+    - name: super_16_to_8_temporal
+      stage: super_temporal
+      subfolder: "lr16_hr8"
+      config_path: "../train/super_temporal.yaml"
+      checkpoint_source: train_output
+      epoch: 199
+      vars_as_channels: false
+      use_one_hot: true
+      one_hot_option: argument
+      noise_dim: 320
+      # prev_timestep_option: argument
