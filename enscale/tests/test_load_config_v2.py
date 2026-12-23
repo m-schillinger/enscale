@@ -6,7 +6,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from load_config_v2 import load_config_v2, load_train_and_inference_config_v2
+from load_config_v2 import ConfigInheritanceError, load_config_v2, load_train_and_inference_config_v2
 
 
 def test_load_config_v2_supports_inheritance(tmp_path):
@@ -201,3 +201,27 @@ def test_load_config_v2_rejects_legacy_ignore_one_hot_keys(tmp_path):
 
     with pytest.raises(TypeError):
         load_config_v2(str(cfg_path))
+
+
+def test_load_config_v2_relative_inherits_from_and_deep_merge(tmp_path):
+    (tmp_path / "sub").mkdir()
+    base = tmp_path / "base.yaml"
+    child = tmp_path / "sub" / "child.yaml"
+    base.write_text(yaml.safe_dump({"general": {"save_name": "base", "seed": 7}, "data": {"variables": ["tas", "pr"]}}))
+    # relative to the child's directory, not the cwd
+    child.write_text(yaml.safe_dump({"inherits_from": "../base.yaml", "general": {"save_name": "child"}}))
+
+    cfg = load_config_v2(str(child))
+    assert cfg.general.save_name == "child"
+    assert cfg.general.seed == 7  # sibling key kept by deep merge
+    assert cfg.data.variables == ["tas", "pr"]
+
+
+def test_load_config_v2_detects_inheritance_cycle(tmp_path):
+    a = tmp_path / "a.yaml"
+    b = tmp_path / "b.yaml"
+    a.write_text(yaml.safe_dump({"inherits_from": "b.yaml"}))
+    b.write_text(yaml.safe_dump({"inherits_from": "a.yaml"}))
+
+    with pytest.raises(ConfigInheritanceError):
+        load_config_v2(str(a))
