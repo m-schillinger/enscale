@@ -66,6 +66,13 @@ def _normalize_legacy_top_level_keys(doc: Dict[str, Any]) -> Dict[str, Any]:
         prep.setdefault("use_pre_normalized_hr", prep["use_precomputed_hr"])
         del prep["use_precomputed_hr"]
 
+    # Removed top-level inference checkpoint keys (checkpoints are now selected per stage in
+    # inference.stages). Saved run configs still contain them, so drop them silently.
+    inference = out.get("inference")
+    if isinstance(inference, dict):
+        for key in ("checkpoint_source", "pretrained_checkpoints", "train_run_dir"):
+            inference.pop(key, None)
+
     general = out.get("general")
     if general is None:
         general = {}

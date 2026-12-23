@@ -1,5 +1,7 @@
 # If you want to use the pre-trained EnScale model
 
+**Note:** You can run both EnScale and EnScale-t. They have separate checkpoints. Inference for EnScale-t relies on EnScale as well (for the sampling at the first time step). 
+
 ## Data preprocessing
 - Check the dataloading options below and convert your predictor files accordingly.
 - Convert variables to the following units:
@@ -31,26 +33,80 @@ Adjust `config_inference_hierarchical.yaml` for your needs.
 - choose `test` or `inference` mode
     - For `inference.split: test`, ground-truth HR targets are expected in the dataloader setup (for evaluation workflows).
     - For `inference.split: inference`, the loader can run without HR targets; target placeholders are used internally and only model predictions are written.
-- put folder name / path to predictors in the 
+- put the folder name / path to predictors in `inference.data_modes.<split>.default.folder` (see "Folder setup by workflow" below)
 - optional: you can have several submodes for testing / inference (e.g. different periods / different model groups etc.)
 
-! Needs a note on EnScale vs. EnScale-t.
+## Running the scripts
 
-! How to add the checkpoint source in the config.
+All scripts are run from the `enscale/` folder and take a single config file.
+
+**Inference with the pre-trained models**
+```bash
+python eval_hierarchical.py --config configs_enscale_published/config_inference_hierarchical.yaml    # EnScale
+python eval_hierarchical.py --config configs_enscale-t_published/config_inference_hierarchical.yaml  # EnScale-t
+```
+Optional overrides: `--split test|inference`, `--submode NAME` (or `--submodes A B` for several in one run), `--device cuda|cpu`.
+
+**Training** (one call per stage; for EnScale-t use the configs in `configs_enscale-t_published/`)
+```bash
+# coarse stage (also the temporal coarse stage, via model.temporal: true)
+python train_only-coarse.py --config configs_enscale_published/config_train_coarse.yaml
+# super-resolution steps 1–4
+python train_only-super_multivariate.py --config configs_enscale_published/config_train_super_step1.yaml
+# temporal super-resolution steps (EnScale-t)
+python train_only-super_multivariate_temporal-v2.py --config configs_enscale-t_published/config_train_super_step1.yaml
+```
+
+**Normalisation statistics**: see `python compute_norm_stats_general.py --help` and `python compute_uniform_prenorm_data.py --help`.
+
+## Checkpoints
+
+Each entry in `inference.stages` selects its own checkpoint via `checkpoint_source`. There are three ways to do this.
+
+**1) Pretrained checkpoint (exact file)** — e.g. the checkpoints downloaded from Huggingface:
+
+```yaml
+checkpoint_source: pretrained
+checkpoint_path: "/some/folder/my_model.pt"   # exact file, used verbatim
+```
+
+`epoch`, `checkpoint_file` and `train_run_dir` play no role here. `checkpoint_path` is only allowed with `pretrained`; the config validation rejects it under `train_output`.
+
+**2) Output of your own training run, directory reconstructed automatically:**
+
+```yaml
+checkpoint_source: train_output
+epoch: 199                        # -> <save dir>/model_199.pt
+# or: checkpoint_file: "model_best.pt"   # used as-is
+```
+
+The directory is rebuilt from the stage's train config (`config_path`) with the same logic that training uses to choose its save directory (`build_save_dir`, e.g. `results/coarse/var-.../hd-12_...`). The filename is then appended: `model_<epoch>.pt` if `epoch` is set, or `checkpoint_file` as-is. One of `epoch` or `checkpoint_file` is required.
+
+**3) Output of your own training run, explicit directory:**
+
+```yaml
+checkpoint_source: train_output
+train_run_dir: "/some/folder/my_coarse_run/"
+epoch: 199                        # -> /some/folder/my_coarse_run/model_199.pt
+```
+
+Use this if the run was moved or saved under a different name. `checkpoint_file` works here as well instead of `epoch`.
+
+In all cases, inference fails early with a `FileNotFoundError` if the resolved checkpoint does not exist. The resolved paths per stage are stored in the output `manifest.pt`.
 
 ## Interpreting the output
 
 When running hierarchical inference (via `eval_hierarchical.py`), predictions are saved as PyTorch tensors.
 
 Output location:
-- root is selected from config via `general.server`:
-    - `ada` -> `general.save_dir_root_local`
-    - `euler` -> `general.save_dir_root_server`
-- final output directory is:
-    - `{root}/{inference.output_subdir}/{inference.split}/{inference.submode_or_default}/`
-    - where `inference.submode_or_default` is the selected submode, or `default` if none is set.
+- all outputs go below `general.save_dir_root` (default in the provided configs: `results`, relative to the working directory). The inference config inherits it from the train config via `inherits_from`, or you can set it directly in the inference config.
+- the predictions are written to:
+    - `{save_dir_root}/{inference.output_subdir}/{inference.split}/{submode}/`
+    - where `{submode}` is the selected submode, or `default` if none is set.
 
-! make this more understandable; ada and Euler are not there for general users.
+The same `save_dir_root` is the root for training runs (checkpoints and logs), and it is used to rebuild checkpoint paths for `checkpoint_source: train_output`.
+
+Legacy: older configs use `general.server` (`ada` or `euler`) to choose between `general.save_dir_root_local` and `general.save_dir_root_server`. This is still supported when `save_dir_root` is not set.
 
 Saved files:
 - `manifest.pt`: metadata dictionary with run info, selected split/submode, sample size, and resolved checkpoint paths per stage.
@@ -94,7 +150,7 @@ Typical setup:
 - optional subfolders if you want multiple scenarios/regions via `submodes`
 
 Note: in the test mode, it is required to also have ground truth high-res data.
-Inference mode is desgined for cases where only predictors are availabe, targets are set to zero.
+Inference mode is designed for cases where only predictors are available; targets are set to zero.
 
 Example layout:
 - `my_data/test/default/`
@@ -117,7 +173,7 @@ The final filepath is built from your selected reader and pattern settings, for 
 
 Typical setup:
 - `train` folder required
-- `valid` folder optional (if not provided, validation can be sampled from train via `validation_size`)
+- `valid` folder optional (only used if `training.validation_size: 0`; otherwise validation is sampled from train, see "Validation data" below)
 - `test` and `inference` folders optional for later evaluation/deployment
 
 Example layout:
@@ -140,7 +196,29 @@ Required fields:
 - `data.cordex.root`
 - `data.cordex.lr_pattern`
 - `data.cordex.hr_pattern`
-- `data.runs` (`selection: first_n|explicit`)
+- `data.runs` (`selection: first_n|explicit`, see "Selecting runs" below)
+
+### Selecting runs
+
+Preferred way, pick runs by index:
+
+```yaml
+data:
+  runs:
+    selection: explicit
+    indices: [0, 1]
+```
+
+or take the first `n_models` runs:
+
+```yaml
+data:
+  runs:
+    selection: first_n
+    n_models: 2      # -> runs 0, 1
+```
+
+Legacy: `data.run_indices: [0, 1]` still exists for older configs. If it is set, it takes precedence over `data.runs`.
 
 Supported placeholders in pattern strings:
 - `{root}`, `{folder}`, `{var}`, `{gcm}`, `{rcm}`, `{variant}`, `{file_suffix}`, `{split}`, `{submode}`, `{var_suffix}`
@@ -197,6 +275,8 @@ If `{var_suffix}` is present in a pattern, it is substituted directly. Otherwise
 
 # Training your own EnScale model
 
+**Note:** You can train both EnScale and EnScale-t. They need to be trained separately with their own config files. Inference for EnScale-t relies on a trained EnScale model as well (for the sampling at the first time step). 
+
 ## Example configs
 
 Templates live in `config_examples/` (paths inside them are relative to each file):
@@ -221,18 +301,22 @@ For training:
 
 For inference/evaluation:
 - use `inference.data_modes.test.*` for benchmark-style test datasets where also ground-truth HR data is available
-- use `inference.data_modes.inference.*` for deployment/custom datasets, for cases where only predictors are availabel
+- use `inference.data_modes.inference.*` for deployment/custom datasets, for cases where only predictors are available
 
-If you do not have a separate validation folder:
-- keep `data.validation` unset or not used
-- use `validation_size > 0` in training to split from the training dataset randomly
+### Validation data
+
+`data.train` and `data.validation` describe data locations. Validation data comes from exactly one of two sources:
+- **Random subset of the training data**: used when `training.validation_size > 0` (fraction of training samples, split with `data.random_state`).
+- **Dedicated validation folder** (`data.validation.*`): used **only** when `training.validation_size: 0`.
+
+Note: the default is `training.validation_size: 0.1`. If you keep a separate validation folder, you must set `validation_size: 0` explicitly, otherwise the folder is ignored.
 
 ## Data normalisation
 
 We implemented multiple options to pre-process the data before training the model.
 See helpers `normalise` and `unnormalise` in `utils.py`.
 Note: These require computation of normalisation statistics separately (which are then loaded from disk). 
-In same cases, also normalising the data is slow, so we normalise the data once, save it on disk and then load the normalised data directly.
+In some cases, also normalising the data is slow, so we normalise the data once, save it on disk and then load the normalised data directly.
 
 Normalisation options (all of them are done separately for each climate variable):
 - primitive: simple scaling of entire field by fixed constants
@@ -262,7 +346,7 @@ Supported options in `compute_norm_stats_general.py`:
 - HR and LR data
 - `normalise_scalar`, `normalise_pw`, and `uniform`
 - with and without sqrt
-- HR uniform subsampling via `--subsample-size` (i.e. compute )
+- HR uniform subsampling via `--subsample-size` (i.e. compute the ECDF on a random subset of timesteps only)
 
 Supported options in `compute_uniform_prenorm_data.py`:
 - HR data only
@@ -279,5 +363,22 @@ In the paper, the EnScale framework consists of several steps. *Currently, you n
 
 ### Notes on config parameters
 
-! needs more details
-! also add why config parameters influence which model type
+A train config has the sections `general`, `data`, `model`, `loss`, `local_layers` and `training`. Not every parameter is used in every stage: which model is built depends on the stage (training script) and a few switches in `model`.
+
+**Coarse stage** (`train_only-coarse.py`): the model type is chosen by `model.method`:
+- `eng` (used in EnScale): stochastic MLP (`StoUNet`) trained with the energy loss. Uses `model.num_layer`, `hidden_dim`, `noise_dim`, `noise_std`, `bn`, `mlp` (residual blocks), `out_act`, `dropout`, `preproc_layer`/`preproc_dim`, `layer_shrinkage`. `model.split_coarse_model: true` trains one such model per run (8 models).
+- `nn_det`: deterministic MLP (same parameters, no noise).
+- `residual`, `residual_from_mean`: deterministic mean model plus stochastic residual model.
+- `linear`: linear baseline.
+
+`model.temporal: true` (only with `method: eng`) adds the previous timestep as input (EnScale-t). The `local_layers` section is not used in the coarse stage.
+
+**Super-resolution stages** (`train_only-super_multivariate.py`): the model type is chosen by the switches below, checked in this order:
+1. `model.conv: true` → convolutional generator (`Generator16x` / `Generator4x` / `Generator2x`, depending on `kernel_size_lr / kernel_size_hr`). Uses `model.conv_dim`.
+2. `model.conv_concat: true` → convolutional generator with noise concatenated as channels (4x only). Uses `model.conv_dim`, `num_noise_channels`.
+3. `model.use_local_layers: true` (used in EnScale) → local upsampling + residual model (`RectUpsampleWithResiduals`). Its architecture is taken from `local_layers` (`num_neighbors_ups`, `num_neighbors_res`, `latent_dim`, `mlp_depth`, `noise_dim_mlp`, `double_linear`, `not_split_residuals`, plus the extra losses `add_intermediate_loss`, `add_mse_loss`/`lambda_mse_loss`). From the `model` block, only `hidden_dim` (hidden width of the local MLPs), `one_hot_in_super` and `one_hot_only_in_ups` are used; `num_layer`, `noise_dim`, `bn`, etc. are ignored.
+4. otherwise → dense stochastic MLP (`StoUNet`), with the same `model` parameters as the coarse `eng` model.
+
+**Temporal super-resolution stages** (`train_only-super_multivariate_temporal-v2.py`): always the local-layers model (`use_local_layers: true` is required, `double_linear` is not supported). It uses the same `local_layers` parameters and `model.hidden_dim` as above.
+
+The `data.kernel_size_lr` / `data.kernel_size_hr` pair defines the resolution step of a stage (e.g. 16 → 8) and is the main difference between the configs of the super-resolution steps.

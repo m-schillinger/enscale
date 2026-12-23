@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "enscale"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from config_v2 import ConfigV2
 from data_v2 import PatternReaderV2, RunSpecV2, SinglePairReaderV2

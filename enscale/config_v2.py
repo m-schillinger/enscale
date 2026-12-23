@@ -642,15 +642,6 @@ class InferenceConfigV2:
                 )
             return group.submodes[submode]
 
-    # Either "pretrained" or "train_output". None means no inference section was configured.
-    checkpoint_source: Optional[str] = None
-
-    # Used when checkpoint_source == pretrained
-    pretrained_checkpoints: Dict[str, str] = field(default_factory=dict)
-
-    # Used when checkpoint_source == train_output
-    train_run_dir: Optional[str] = None
-
     # Data selection
     split: str = "test"  # test | inference
     submode: Optional[str] = None
@@ -669,16 +660,6 @@ class InferenceConfigV2:
     sample_size: int = 9
 
     def __post_init__(self):
-        if self.checkpoint_source is not None:
-            self.checkpoint_source = str(self.checkpoint_source)
-            if self.checkpoint_source not in {"pretrained", "train_output"}:
-                raise ValueError("checkpoint_source must be one of: pretrained, train_output")
-
-        self.pretrained_checkpoints = dict(self.pretrained_checkpoints or {})
-
-        if self.train_run_dir is not None:
-            self.train_run_dir = str(self.train_run_dir)
-
         self.split = str(self.split)
         if self.split not in {"test", "inference"}:
             raise ValueError("inference split must be one of: test, inference")
@@ -726,12 +707,6 @@ class InferenceConfigV2:
 
         if self.hierarchical and not self.stages:
             raise ValueError("inference.stages must be provided when inference.hierarchical=true")
-
-        if self.checkpoint_source == "pretrained" and not self.pretrained_checkpoints:
-            raise ValueError("pretrained_checkpoints must be provided when checkpoint_source='pretrained'")
-
-        if self.checkpoint_source == "train_output" and not self.train_run_dir:
-            raise ValueError("train_run_dir must be provided when checkpoint_source='train_output'")
 
 
 @dataclass
