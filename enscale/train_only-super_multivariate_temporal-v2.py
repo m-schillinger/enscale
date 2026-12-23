@@ -14,7 +14,7 @@ from utils import (
     write_config_to_file,
     build_save_dir,
     get_ensemble_encoding_scheme,
-    get_rcm_gcm_combinations,
+    get_ensemble_combinations,
     get_run_index_from_onehot,
     get_mode_from_kernel_size,
     load_norm_stats_for_variables,
@@ -134,14 +134,8 @@ if __name__ == "__main__":
     log_file_stats = open_log_file(os.path.join(save_dir, "log_stats.txt"), cfg.general.resume_epoch)
     log_file_time = open_log_file(os.path.join(save_dir, "log_time.txt"), cfg.general.resume_epoch)
 
-    if cfg.general.server == "ada":
-        root = "/r/scratch/groups/nm/downscaling/cordex-ALPS-allyear"
-    elif cfg.general.server == "euler":
-        root = "/cluster/work/math/climate-downscaling/cordex-data/cordex-ALPS-allyear"
-    else:
-        raise ValueError(f"Unknown server: {cfg.general.server}")
-
-    gcm_list, rcm_list, gcm_dict, rcm_dict = get_rcm_gcm_combinations(root)
+    root = cfg.data.cordex.root
+    gcm_list, rcm_list, gcm_dict, rcm_dict = get_ensemble_combinations(cfg)
 
     train_loader, test_loader_in = get_data_v2(cfg, validation_size=cfg.training.validation_size, shuffle=True)
     print("#training batches:", len(train_loader))

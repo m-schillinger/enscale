@@ -77,11 +77,7 @@ if __name__ == '__main__':
     
     
     # get run indices also here
-    if cfg.general.server == "ada":
-        root = "/r/scratch/groups/nm/downscaling/cordex-ALPS-allyear"
-    elif cfg.general.server == "euler":
-        root = "/cluster/work/math/climate-downscaling/cordex-data/cordex-ALPS-allyear"
-    gcm_list, rcm_list, gcm_dict, rcm_dict = get_rcm_gcm_combinations(root)
+    gcm_list, rcm_list, gcm_dict, rcm_dict = get_ensemble_combinations(cfg)
     encoding_scheme = get_ensemble_encoding_scheme(cfg)
     
     #### load data
@@ -96,9 +92,6 @@ if __name__ == '__main__':
     x_te_eval, xc_te_eval, y_te_eval = x_te_eval[:cfg.general.n_visual].to(device), xc_te_eval[:cfg.general.n_visual].to(device), y_te_eval[:cfg.general.n_visual].to(device)
     
     #### get norm stats file
-    if cfg.general.server == "euler":
-        cfg.data.data_dir = "/cluster/work/math/climate-downscaling/cordex-data/cordex-ALPS-allyear"
-    
     # Determine mode for unnormalisation
     mode_unnorm = get_mode_from_kernel_size(cfg.data.kernel_size_hr)
     

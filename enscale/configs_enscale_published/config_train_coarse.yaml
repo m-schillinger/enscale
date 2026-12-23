@@ -1,8 +1,6 @@
 general:
   save_name: "enscale_published"
-  server: "ada"
-  save_dir_root_local: "results"
-  save_dir_root_server: "/cluster/work/math/climate-downscaling/cordex-data/cordex-ALPS-allyear/eng-results"
+  save_dir_root: "results"  # root folder for checkpoints, logs and inference outputs
   save_dir_pattern: "coarse/var-{variables}/{save_name}/"
 
 data:

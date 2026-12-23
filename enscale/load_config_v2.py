@@ -74,6 +74,7 @@ def _normalize_legacy_top_level_keys(doc: Dict[str, Any]) -> Dict[str, Any]:
 
     legacy_general_keys = {
         "save_dir_pattern",
+        "save_dir_root",
         "save_dir_root_local",
         "save_dir_root_server",
         "save_name",
@@ -126,25 +127,25 @@ def _resolve_inference_stage_paths(doc: Dict[str, Any], config_path: str) -> Dic
     if not isinstance(inference, dict):
         return out
 
-    stages = inference.get("stages")
-    if not isinstance(stages, list):
-        return out
-
     base_dir = os.path.dirname(os.path.abspath(config_path))
-    resolved_stages = []
-    for idx, stage in enumerate(stages):
-        if not isinstance(stage, dict):
-            raise TypeError(f"inference.stages[{idx}] must be a mapping")
-        stage_out = deepcopy(stage)
-        config_ref = stage_out.get("config_path")
-        if config_ref is not None:
-            config_ref = str(config_ref)
-            if not os.path.isabs(config_ref):
-                config_ref = os.path.abspath(os.path.join(base_dir, config_ref))
-            stage_out["config_path"] = config_ref
-        resolved_stages.append(stage_out)
+    for key in ("stages", "stages_temporal"):
+        stages = inference.get(key)
+        if not isinstance(stages, list):
+            continue
+        resolved_stages = []
+        for idx, stage in enumerate(stages):
+            if not isinstance(stage, dict):
+                raise TypeError(f"inference.{key}[{idx}] must be a mapping")
+            stage_out = deepcopy(stage)
+            config_ref = stage_out.get("config_path")
+            if config_ref is not None:
+                config_ref = str(config_ref)
+                if not os.path.isabs(config_ref):
+                    config_ref = os.path.abspath(os.path.join(base_dir, config_ref))
+                stage_out["config_path"] = config_ref
+            resolved_stages.append(stage_out)
+        inference[key] = resolved_stages
 
-    inference["stages"] = resolved_stages
     out["inference"] = inference
     return out
 

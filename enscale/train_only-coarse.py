@@ -152,9 +152,6 @@ if __name__ == '__main__':
     elif cfg.data.kernel_size_lr == 64:
         mode_unnorm = "hr_avg_64"
         
-    if cfg.general.server == "euler":
-        cfg.data.data_dir = "/cluster/work/math/climate-downscaling/cordex-data/cordex-ALPS-allyear"
-        
     #### get norm stats file        
     norm_stats = {}
     for i in range(len(cfg.data.variables)):

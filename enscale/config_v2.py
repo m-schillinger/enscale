@@ -8,11 +8,14 @@ class GeneralConfigV2:
     seed: int = 222
     print_every_nepoch: int = 1
     sample_every_nepoch: int = 50
-    server: str = "ada"
+    # Root folder for training outputs and inference results. If unset, the legacy
+    # `server` switch picks save_dir_root_local (server: ada) or save_dir_root_server (server: euler).
+    save_dir_root: Optional[str] = None
+    server: str = "ada"  # legacy, only used when save_dir_root is unset
     save_name: str = ""
     resume_epoch: int = 0
-    save_dir_root_local: str = "results"
-    save_dir_root_server: str = ""
+    save_dir_root_local: str = "results"  # legacy
+    save_dir_root_server: str = ""  # legacy
     save_dir_pattern: Optional[str] = None
 
     def __post_init__(self):
@@ -20,6 +23,8 @@ class GeneralConfigV2:
         self.seed = int(self.seed)
         self.print_every_nepoch = int(self.print_every_nepoch)
         self.sample_every_nepoch = int(self.sample_every_nepoch)
+        if self.save_dir_root is not None:
+            self.save_dir_root = str(self.save_dir_root)
         self.server = str(self.server)
         self.save_name = str(self.save_name)
         self.resume_epoch = int(self.resume_epoch)

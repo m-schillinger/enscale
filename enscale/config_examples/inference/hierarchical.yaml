@@ -43,13 +43,15 @@ inference:
           folder_hr: "test_norm_unif/extrapolation"
           file_suffix: "_2090-2099"
     inference:
+      # Predictors only: the folder holds just the LR (GCM) files, no HR targets are read.
+      # Select with inference.split: inference (or --split inference on the command line).
       default:
-        folder: "inference/default"
-        file_suffix: ""
+        folder: "inference/interpolation_2030s"
+        file_suffix: "_2030-2039"
       submodes:
-        new_region_a:
-          folder: "inference/new_region_a"
-          file_suffix: ""
+        interpolation_2030s:
+          folder: "inference/interpolation_2030s"
+          file_suffix: "_2030-2039"
 
   # Ordered stage chain: coarse model, then super-resolution steps.
   # This example shows the first two stages only. Append further super steps (8 -> 4, 4 -> 2,

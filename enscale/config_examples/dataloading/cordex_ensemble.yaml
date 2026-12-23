@@ -7,7 +7,7 @@
 #   - model, loss, local_layers, training sections
 #   - most of data.preprocessing (fft, normal_transform/logit_transform, clip_quantile,
 #     flip_latitude, sqrt_transform_in/out, stats.root/pattern, post_transform)
-#   - general.server / save_dir_root_local / save_dir_root_server / seed ...
+#   - general.save_dir_root / seed ...
 # Full versions of these sections: ../train/coarse.yaml (coarse model) or ../train/super.yaml
 # (super-resolution model). Copy the sections you need, or replace the `data` section of one
 # of those files with the one below.

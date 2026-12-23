@@ -90,14 +90,34 @@ def _build_default_save_dir_path(cfg, stage, variables_str, subfolder, method=No
     )
 
 
+def resolve_save_root(general):
+    """Root folder for outputs: general.save_dir_root, else the legacy server mapping."""
+    root = getattr(general, "save_dir_root", None)
+    if root:
+        return root
+    server = getattr(general, "server", None)
+    if server == "ada":
+        return general.save_dir_root_local
+    if server == "euler":
+        return general.save_dir_root_server
+    raise ValueError(
+        f"Cannot determine output root: set general.save_dir_root "
+        f"(legacy alternative: general.server 'ada' or 'euler', got {server!r})"
+    )
+
+
+def get_ensemble_combinations(cfg):
+    """GCM/RCM lists and dicts for ensemble one-hot encoding; empty if no encoding is used."""
+    if get_ensemble_encoding_scheme(cfg) not in {"gcm", "rcm", "gcm+rcm"}:
+        return [], [], {}, {}
+    if cfg.data.type != "cordex_ensemble":
+        raise ValueError("Ensemble encoding requires data.type='cordex_ensemble'.")
+    return get_rcm_gcm_combinations(cfg.data.cordex.root)
+
+
 def build_save_dir(cfg, variables_str, subfolder="", stage="super", method=None):
     """Build save_dir from config pattern or a stage-specific fallback default."""
-    if cfg.general.server == "ada":
-        root = cfg.general.save_dir_root_local
-    elif cfg.general.server == "euler":
-        root = cfg.general.save_dir_root_server
-    else:
-        raise ValueError(f"Unknown server: {cfg.general.server}")
+    root = resolve_save_root(cfg.general)
 
     if hasattr(cfg.general, "save_dir_pattern") and cfg.general.save_dir_pattern:
         method_name = cfg.model.method if method is None else method
@@ -882,6 +902,7 @@ def unnormalise(
     s2,
     cfg,
     norm_stats=None,
+    vectorise=True,
 ):
     """Unnormalise data - inverse of normalise function.
     
@@ -957,18 +978,36 @@ def unnormalise(
                 var,
                 suffix,
             )
-        len_full_data = norm_stats.shape[0] if isinstance(norm_stats, torch.Tensor) else norm_stats.shape[0]
-        probs = torch.linspace(1, len_full_data, len_full_data) / (len_full_data + 1)
-        data = torch.zeros(data_unnorm.shape[0], s1, s2)
-        data_unnorm_reshaped = data_unnorm.view(data_unnorm.shape[0], s1, s2)
-        for i in range(s1):
-            for j in range(s2):
-                quantiles = norm_stats[:, i, j]
-                data[:, i, j] = torch.tensor(np.interp(
-                    data_unnorm_reshaped[:, i, j].detach().cpu().numpy(), 
-                    probs, 
-                    quantiles.detach().cpu().numpy()
-                ))
+            
+        if vectorise:
+            # Inverse ECDF per pixel. The probability grid is uniform,
+            # probs[k] = (k + 1) / (N + 1), so np.interp(u, probs, quantiles) reduces to linear
+            # interpolation at position u * (N + 1) - 1, clamped to [0, N - 1] (np.interp holds the
+            # end values constant outside the grid). Vectorised over all pixels at once.
+            quantiles = torch.as_tensor(norm_stats)
+            len_full_data = quantiles.shape[0]
+            quantiles = quantiles.reshape(len_full_data, -1)  # (N, P)
+            u = data_unnorm.detach().reshape(data_unnorm.shape[0], -1).to(quantiles.device, torch.float64)  # (B, P)
+            pos = (u * (len_full_data + 1) - 1).clamp(0, len_full_data - 1)
+            lo = pos.floor().long().clamp(max=max(len_full_data - 2, 0))
+            hi = (lo + 1).clamp(max=len_full_data - 1)
+            w = pos - lo
+            q_lo = torch.gather(quantiles, 0, lo).to(torch.float64)  # (B, P)
+            q_hi = torch.gather(quantiles, 0, hi).to(torch.float64)
+            data = (q_lo + w * (q_hi - q_lo)).to(torch.float32).cpu().view(data_unnorm.shape[0], s1, s2)
+        else:
+            len_full_data = norm_stats.shape[0] if isinstance(norm_stats, torch.Tensor) else norm_stats.shape[0]
+            probs = torch.linspace(1, len_full_data, len_full_data) / (len_full_data + 1)
+            data = torch.zeros(data_unnorm.shape[0], s1, s2)
+            data_unnorm_reshaped = data_unnorm.view(data_unnorm.shape[0], s1, s2)
+            for i in range(s1):
+                for j in range(s2):
+                    quantiles = norm_stats[:, i, j]
+                    data[:, i, j] = torch.tensor(np.interp(
+                        data_unnorm_reshaped[:, i, j].detach().cpu().numpy(), 
+                        probs, 
+                        quantiles.detach().cpu().numpy()
+                    ))
     else:
         raise ValueError(f"Unknown norm method")
 

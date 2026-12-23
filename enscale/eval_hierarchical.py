@@ -19,6 +19,7 @@ from modules_cnn import Generator16x, Generator2x, Generator4x, Generator4xConca
 from modules_loc_variant import RectUpsampleWithResiduals
 from modules_loc_variant_temporal import RectUpsampleWithResidualsTemporal
 from utils import (
+    resolve_save_root,
     build_save_dir,
     get_ensemble_encoding_scheme,
     get_mode_from_kernel_size,
@@ -38,14 +39,6 @@ def parse_args():
     parser.add_argument("--submodes", type=str, nargs="+", default=None, help="Evaluate multiple submodes in one run")
     parser.add_argument("--device", type=str, default=None, help="cuda | cpu")
     return parser.parse_args()
-
-
-def _server_output_root(cfg: ConfigV2) -> str:
-    if cfg.general.server == "ada":
-        return cfg.general.save_dir_root_local
-    if cfg.general.server == "euler":
-        return cfg.general.save_dir_root_server
-    raise ValueError(f"Unknown server: {cfg.general.server}")
 
 
 def _infer_super_subfolder(cfg: ConfigV2) -> str:
@@ -503,7 +496,7 @@ def main():
 
     for submode in submodes:
         output_root = os.path.join(
-            _server_output_root(cfg),
+            resolve_save_root(cfg.general),
             cfg.inference.output_subdir,
             split,
             submode or "default",

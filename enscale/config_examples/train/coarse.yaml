@@ -7,9 +7,7 @@
 
 general:
   save_name: "_example_coarse"
-  server: "ada"
-  save_dir_root_local: "results"
-  save_dir_root_server: "/cluster/work/math/climate-downscaling/cordex-data/cordex-ALPS-allyear/eng-results"
+  save_dir_root: "results"  # root folder for checkpoints, logs and inference outputs
   # Optional: override the default save-dir layout.
   # save_dir_pattern: "coarse/var-{variables}/hd-{hidden_dim}_num-lay-{num_layer}_norm-out-{norm_method_output}{save_name}/"
 

@@ -8,9 +8,7 @@
 
 general:
   save_name: "_example_super"
-  server: "ada"
-  save_dir_root_local: "results"
-  save_dir_root_server: "/cluster/work/math/climate-downscaling/cordex-data/cordex-ALPS-allyear/eng-results"
+  save_dir_root: "results"  # root folder for checkpoints, logs and inference outputs
   # Optional: override the default save-dir layout.
   # save_dir_pattern: "{method}/super/{subfolder}/var-{variables}/hidden{hidden_dim}_num-l-{num_layer}_layer-shr-{layer_shrinkage}_avc-c-{avg_constraint}_norm-out-{norm_method_output}{save_name}/"
 
