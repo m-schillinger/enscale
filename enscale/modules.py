@@ -763,10 +763,7 @@ class HierarchicalWrapper(nn.Module):
                     y_prev = time_series[t-1].unsqueeze(0)
                 
                 if spec.use_one_hot and spec.one_hot_option == "argument" and cls_ids is not None:
-                    try:
-                        time_series[t] = model(inp, cls_ids=cls_ids[t], y_prev=y_prev, eps=eps_input)[0]
-                    except:
-                        pdb.set_trace()
+                    time_series[t] = model(inp, cls_ids=cls_ids[t], y_prev=y_prev, eps=eps_input)[0]
                 else:
                     time_series[t] = model(inp, y_prev=y_prev, eps=eps_input)[0]
                     
